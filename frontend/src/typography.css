@@ -1,0 +1,38 @@
+@import './assets/fonts/noto-sans-sc.css';
+
+/* 英文与数字使用 Inter，中文使用本地分片的 Noto Sans SC；保留等宽代码字体。 */
+@font-face{
+  font-family:'Inter';
+  font-style:normal;
+  font-weight:100 900;
+  font-display:swap;
+  src:url('./assets/fonts/inter-variable.woff2') format('woff2');
+}
+:root{--font-ui:'Inter','Noto Sans SC','PingFang SC','Microsoft YaHei UI',sans-serif;font-family:var(--font-ui);font-optical-sizing:auto;font-kerning:normal;-webkit-font-smoothing:antialiased}
+body,button,input,textarea,select{font-family:var(--font-ui)}
+h1,h2,h3,strong,b{font-weight:600}
+.readable-pre{font-family:var(--font-ui)}
+.sidebar .sidebar-nav .nav-section-toggle{font-size:14px;font-weight:500}
+.sidebar .sidebar-nav .nav-child,.sidebar-nav .nav-child{font-size:13px;line-height:1.7}
+.sidebar .local-status{font-size:12px}
+.sidebar .sidebar-bottom p,.sidebar .app-version{font-size:11px;line-height:1.8}
+.breadcrumb,.account-chip{font-size:12px}
+.chat-home>.section-head h1{font-size:22px;letter-spacing:-.4px}
+.chat-home .chat-welcome h2{font-size:28px;font-weight:500;letter-spacing:-.6px}
+.chat-home .chat-welcome p{font-size:14px}
+.chat-home .agent-reply{font-size:15px;line-height:1.9}
+.chat-home .conversation-workbench .user-bubble{font-size:15px;line-height:1.85}
+.chat-home .chat-compose textarea{font-size:16px;line-height:1.7}
+.chat-home .chat-compose .button,.chat-home .demo-menu-trigger{font-size:13px}
+.chat-home .conversation-workbench .quick-phrases button{font-size:12px;line-height:1.6}
+.chat-home .message-process{font-size:12px}
+.chat-home .message-run,.conversation-toolbar .text-button{font-size:12px}
+.run-inspector>p,.run-inspector details,.event-sequence p{font-size:12px}
+@media(max-width:760px){
+  .chat-home>.section-head h1{font-size:20px}
+  .chat-home .chat-welcome h2{font-size:25px}
+  .chat-home .chat-welcome p{font-size:13px}
+  .chat-home .agent-reply,.chat-home .conversation-workbench .user-bubble{font-size:15px}
+  .chat-home .conversation-workbench .chat-compose textarea{font-size:16px}
+  .chat-home .conversation-workbench .quick-phrases button{font-size:12px}
+}

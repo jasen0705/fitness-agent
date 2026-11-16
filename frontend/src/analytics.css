@@ -1,0 +1,38 @@
+.training-dashboard{max-width:1120px;margin:0 auto;color:#34402d}
+.analytics-toolbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:16px 0 20px;border-bottom:1px solid #e1e6da}
+.analytics-periods{display:flex;gap:3px;padding:4px;border:1px solid #dfe5d5;border-radius:12px;background:#eff3e8}
+.analytics-periods button{padding:8px 15px;border-radius:8px;background:transparent;color:#7b866e;font-size:12px}
+.analytics-periods button[aria-pressed=true]{background:#fff;color:#40592b;box-shadow:0 1px 4px #293d1910}
+.analytics-date{display:flex;align-items:center;gap:5px}.analytics-date label{display:flex;align-items:center;gap:8px;color:#81916c}
+.analytics-date input{background:transparent;border:0;font-size:12px;color:#536446;padding:7px;max-width:145px}
+.analytics-toolbar form{display:flex;gap:7px;margin-left:auto}.analytics-toolbar form input{max-width:185px;font-size:12px}
+.analytics-range-label{margin:20px 0 14px;font-size:11px;color:#88947a}
+.analytics-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid #e0e6d8;border-radius:15px;overflow:hidden;background:#fff}
+.analytics-stats>div{padding:21px 22px;border-right:1px solid #e9eddf;min-width:0}.analytics-stats>div:last-child{border-right:0}
+.analytics-stats>div>span{font-size:11px;color:#849175}.analytics-stats strong{display:block;font-size:27px;font-weight:500;letter-spacing:-1px;margin-top:12px;overflow-wrap:anywhere}
+.analytics-stats strong small{display:inline-block;white-space:nowrap;font-size:10px;letter-spacing:0;margin-left:5px;color:#8a987a}.analytics-stats p{font-size:10px;color:#8a987a;margin:6px 0 0}
+.analytics-chart-section{padding:27px 24px 18px;margin-top:25px;background:#f3f6ed;border-radius:16px;border:1px solid #e6ecdc}
+.analytics-chart-section>header,.analytics-record-section>header{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.training-dashboard h2{font-size:16px;font-weight:500;margin:0 0 8px}.analytics-chart-section p{font-size:11px;color:#89957b;margin:0}
+.analytics-chart-section select{font-size:11px;max-width:160px;background:#fbfcf8}
+.analytics-chart{display:grid;grid-template-rows:minmax(0,1fr);gap:5px;height:220px;margin-top:24px;overflow-x:auto;overflow-y:hidden;align-items:end;padding:0 3px 6px;min-width:0}
+.analytics-chart button.analytics-bar{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:12px;height:100%;padding:0 2px;background:transparent;border-radius:8px;min-width:0;color:#879378}
+.analytics-chart button.analytics-bar:hover,.analytics-chart button.analytics-bar.selected{background:#e3ebd6}
+.analytics-bar-track{display:flex;align-items:flex-end;justify-content:center;height:174px;width:100%;border-bottom:1px solid #dce5cf}
+.analytics-bar-track i{display:block;width:75%;max-width:45px;background:#819c57;border-radius:5px 5px 0 0;min-height:3px}
+.analytics-bar-track i[data-empty=true]{background:#cbd5bc}.analytics-bar.selected i{background:#445e2e}.analytics-bar small{font-size:10px}
+.analytics-movements{margin:30px 0}.analytics-movements>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.analytics-movements button{display:flex;justify-content:space-between;align-items:center;text-align:left;padding:15px 17px;border:1px solid #e0e6d8;border-radius:12px;background:#fff;gap:15px;min-width:0}
+.analytics-movements strong{font-size:12px;font-weight:500;overflow-wrap:anywhere}.analytics-movements small{display:block;color:#8d997d;font-size:10px;margin-top:6px}
+.analytics-movements b{font-weight:500;font-size:20px;text-align:right;color:#607746}.analytics-movements b small{font-weight:400;display:inline;margin-left:5px}
+.analytics-record-section{margin-top:30px}.analytics-record-section>p{font-size:11px}.analytics-table-wrap{overflow-x:auto;border:1px solid #e2e7da;border-radius:12px;background:#fff}
+.analytics-table-wrap table{width:100%;border-collapse:collapse;text-align:left;min-width:620px;font-size:12px}
+.analytics-table-wrap th{font-size:10px;font-weight:500;color:#859372;background:#f5f7f0}.analytics-table-wrap th,.analytics-table-wrap td{padding:13px 16px;border-bottom:1px solid #edf0e7}
+.analytics-table-wrap tr:last-child td{border-bottom:0}.analytics-table-wrap strong{display:block;font-weight:500;margin:4px 0}.analytics-table-wrap small{display:block;font-size:10px;color:#929d85;max-width:210px;overflow-wrap:anywhere}
+.analytics-footnote{font-size:10px;color:#939e87;line-height:1.85;margin:23px 0;max-width:900px}
+.analytics-empty{text-align:center;padding:35px 15px;border:1px dashed #dce3d0;border-radius:12px;margin-top:22px}.analytics-empty p{font-size:12px;color:#89957a}
+.analytics-edit-fields{border:0;padding:0;margin:20px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.analytics-edit-fields label{display:flex;flex-direction:column;gap:7px}.analytics-edit-fields label>span{font-size:12px;color:#6c7b5c}.analytics-edit-fields input,.analytics-edit-fields select{width:100%;min-width:0}
+.analytics-audit{font-size:11px;color:#7e8a70;margin-top:20px}.analytics-audit summary{cursor:pointer}.analytics-audit p{line-height:1.7;overflow-wrap:anywhere}
+.training-dashboard button:focus-visible{outline:2px solid #698447;outline-offset:3px}
+@media(max-width:760px){.analytics-toolbar{gap:10px}.analytics-toolbar form{order:3;margin-left:0;width:100%}.analytics-toolbar form input{flex:1;max-width:none}.analytics-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.analytics-stats>div{padding:17px 15px;border-bottom:1px solid #e9eddf}.analytics-stats>div:nth-child(2){border-right:0}.analytics-stats>div:nth-child(n+3){border-bottom:0}.analytics-stats strong{font-size:24px}.analytics-chart-section{padding:20px 13px 13px}.analytics-chart-section>header{align-items:flex-start}.analytics-chart-section select{max-width:130px}.analytics-chart-section p{max-width:190px;line-height:1.6}.analytics-movements>div{grid-template-columns:1fr}.analytics-periods button{padding:7px 13px}.analytics-date{margin-left:auto}.analytics-date input{max-width:130px;padding:5px}.analytics-date label>svg{display:none}}
+@media(max-width:380px){.analytics-toolbar .analytics-date{width:100%;justify-content:space-between;margin-left:0}.analytics-chart-section>header{flex-wrap:wrap}.analytics-edit-fields{grid-template-columns:1fr}}

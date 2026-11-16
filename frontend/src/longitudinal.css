@@ -1,0 +1,22 @@
+.longitudinal-card{min-width:0;border-left:3px solid var(--accent,#b4ca92)}
+.longitudinal-card>header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.longitudinal-card>header h3{margin:4px 0 0;font-size:17px}
+.longitudinal-card>header .text-button{display:flex;gap:6px;align-items:center;min-height:36px;white-space:nowrap}
+.longitudinal-card .eyebrow{font-size:10px}.longitudinal-read-time{font-size:11px;color:var(--muted)}
+.longitudinal-read-time strong{display:block;margin-top:5px;color:#687b45;font-weight:500}
+.longitudinal-range{font-size:13px;font-variant-numeric:tabular-nums}.longitudinal-range span{display:block;margin-top:4px;color:var(--muted);font-size:11px}
+.longitudinal-report>section{border-top:1px solid var(--line);padding-top:14px;margin-top:16px}
+.longitudinal-report h4{margin:0 0 12px;font-size:14px}.longitudinal-report h4 small{display:block;font-size:11px;color:var(--muted);margin-top:4px;font-weight:400}
+.longitudinal-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0}
+.longitudinal-metrics dt{color:var(--muted);font-size:11px}.longitudinal-metrics dd{font-size:23px;margin:6px 0 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.longitudinal-metrics dd small{margin-left:4px;font-size:11px;color:var(--muted)}
+.longitudinal-scroll{width:100%;overflow:auto;max-height:400px;border-bottom:1px solid var(--line)}
+.longitudinal-card table{width:100%;min-width:420px;border-collapse:collapse;font-size:12px;text-align:left;font-variant-numeric:tabular-nums}
+.longitudinal-card caption{text-align:left;font-weight:600;padding:12px 0 8px}.longitudinal-card th,.longitudinal-card td{padding:10px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+.longitudinal-card thead th{font-size:11px;color:var(--muted);font-weight:500}.longitudinal-card td small{display:block;font-size:10px;color:var(--muted);margin-top:5px;white-space:nowrap}
+.longitudinal-card details>summary{cursor:pointer;font-size:12px;padding:10px 0;min-height:36px}
+.longitudinal-card details p{font-size:12px;line-height:1.7;overflow-wrap:anywhere}.longitudinal-measurement{padding:10px 0;border-bottom:1px solid var(--line)}
+.longitudinal-measurement>strong{font-size:13px;display:flex;justify-content:space-between;gap:10px}.longitudinal-measurement>strong span{font-variant-numeric:tabular-nums}
+.longitudinal-month-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px}.longitudinal-month-controls button{min-height:36px}
+.longitudinal-sources{border-top:1px solid var(--line);margin-top:16px}.longitudinal-source{color:var(--muted)}.longitudinal-source code{display:block;font-size:10px;overflow-wrap:anywhere}
+@media(max-width:480px){.longitudinal-card>header h3{font-size:15px}.longitudinal-card>header{gap:6px}.longitudinal-metrics{grid-template-columns:1fr 1fr}.longitudinal-metrics>div:last-child{grid-column:1/-1}.longitudinal-metrics dd{font-size:21px}.longitudinal-card>header .text-button{font-size:11px;padding:0}}

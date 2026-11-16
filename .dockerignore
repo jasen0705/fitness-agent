@@ -1,0 +1,16 @@
+.git
+.env
+.env.*
+.cache
+.data
+.venv
+.vercel
+frontend
+ios
+docs
+evals
+**/__pycache__
+**/*.sqlite*
+**/*.db
+**/node_modules
+**/.pytest_cache

@@ -1,0 +1,44 @@
+name: PWA and cloud backend
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm test
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -e './backend[dev]'
+      - run: python -m pytest backend/tests/test_cloud_deployment.py -q
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t lianji-smoke .
+      - run: |
+          docker run -d --name lianji-smoke -p 127.0.0.1:8080:8080 \
+            -e FITNESS_ACCESS_TOKEN=synthetic-ci-access-token-only-32 \
+            -e 'FITNESS_ALLOWED_ORIGINS=["https://lianji.example"]' \
+            -v lianji-smoke-data:/data lianji-smoke
+          python scripts/smoke_cloud_container.py
+          docker restart lianji-smoke
+          python scripts/smoke_cloud_container.py --expect-saved
+      - if: failure()
+        run: docker logs lianji-smoke

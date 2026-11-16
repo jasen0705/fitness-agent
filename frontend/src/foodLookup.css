@@ -1,0 +1,11 @@
+.food-lookup { margin:0 0 18px; min-width:0; }
+.food-lookup summary { cursor:pointer; color:var(--olive-dark,#4f633c); font-weight:600; }
+.food-search { display:flex; align-items:end; gap:12px; margin:16px 0; }
+.food-search label { flex:1; min-width:0; }
+.food-search .button { flex-shrink:0; }
+.food-search-results { display:grid; gap:12px; max-height:420px; overflow-y:auto; }
+.food-search-results article,.food-reference { padding:14px; border:1px solid var(--line,#e1e5d9); border-radius:12px; overflow-wrap:anywhere; }
+.food-search-results p,.food-reference p { margin:6px 0; }
+.food-reference { margin-bottom:14px; background:var(--surface-soft,#f4f6ee); }
+.food-reference .text-button { display:block; margin-top:8px; }
+@media(max-width:600px) { .food-search { flex-direction:column; align-items:stretch; } .food-search-results { max-height:380px; } }

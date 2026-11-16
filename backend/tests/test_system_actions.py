@@ -1,0 +1,275 @@
+"""最高业务权限的真实领域写入与恢复，使用隔离数据库和脚本模型，不产生付费调用。"""
+import json
+from copy import deepcopy
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+from test_agents import ScriptedProvider, call, run
+from test_nutrition_planning import app, client, plan
+
+from fitness_agent.agent_harness import AgentHarness
+from fitness_agent.agent_runtime import AgentRuntime
+from fitness_agent.agent_tools import AgentTools
+from fitness_agent.conversation import Message
+from fitness_agent.system_actions import business_version, describe_action, system_action
+
+TEXT = "保存、更正、采用、删除并恢复这些合成记录"
+
+
+def execute(db, action, parameters=None, *, request="system-actions-test", text=TEXT):
+    """复用正式 Agent 业务工具，来源绑定当前合成用户消息。"""
+    message = Message(text=text, request_id=request)
+    return system_action(db, message, {"action": action, "mode": "execute", "parameters": parameters or {}, "source_quote": text})
+
+
+def record(value=70):
+    """重量作为已报告事实，仅用于接口测试，不是建议值。"""
+    return {"kind": "measurement", "event_date": "2026-10-17", "metric": "weight_kg", "value": value}
+
+
+def test_all_business_actions_describe_real_models_and_all_roles_can_execute(app, client):
+    """菜单使用当前接口模型，主角色和所有专业角色均可完成最终业务写入。"""
+    db = app.state.db
+    assert len(db.system_actions) >= 90
+    for route in db.system_actions.values():
+        json.dumps(describe_action(route))
+    description = system_action(db, Message(text=TEXT, request_id="describe-test"), {"action": "nutrition"})
+    assert any(row["action"].endswith("/confirm") for row in description["actions"])
+    for role in ("coordinator", "knowledge", "history", "training", "nutrition", "body"):
+        assert "system_action" in AgentHarness.frame_tools({"agent": role})
+    for role, operation in (("training", "personal_training"), ("training", "training_program"), ("nutrition", "training_nutrition_move")):
+        assert "system_action" in AgentHarness.frame_tools({"agent": role, "operation": operation})
+    assert client.get("/api/architecture").json()["confirmation"].startswith("Agent 拥有最高业务执行权限")
+    assert not db.list("agent_system_actions")
+
+
+def test_agent_creates_edits_deletes_restores_actual_record_without_click(client, app):
+    """实际表出现事实；重复成功请求复用回执，版本失效拒绝覆盖，删除后能恢复。"""
+    db = app.state.db
+    created = execute(db, "POST /api/personal-records", {"body": {"record": record()}})
+    assert execute(db, "POST /api/personal-records", {"body": {"record": record()}}) == created
+    identity = created["result"]["id"]
+    with db.connect() as conn:
+        assert conn.execute("SELECT count(*) FROM personal_records").fetchone()[0] == 1
+    edited = execute(db, "PUT /api/personal-records/{identity}", {"path": {"identity": identity},
+        "body": {"revision": 1, "record": record(71), "reason": "更正合成录入"}})
+    assert edited["result"]["revision"] == 2 and edited["result"]["record"]["value"] == 71
+    with pytest.raises(HTTPException) as error:
+        execute(db, "PUT /api/personal-records/{identity}", {"path": {"identity": identity},
+            "body": {"revision": 1, "record": record(72), "reason": "旧版本"}}, request="stale-test")
+    assert error.value.status_code == 409
+    deleted = execute(db, "POST /api/personal-records/{identity}/{operation}",
+        {"path": {"identity": identity, "operation": "delete"}, "body": {"revision": 2}})
+    assert deleted["result"]["deleted_at"]
+    restored = execute(db, "POST /api/personal-records/{identity}/{operation}",
+        {"path": {"identity": identity, "operation": "restore"}, "body": {"revision": 3}})
+    assert restored["result"]["deleted_at"] is None and restored["result"]["revision"] == 4
+    assert len(client.get(f"/api/personal-records/{identity}/revisions").json()["revisions"]) == 3
+
+
+def test_agent_nutrition_preview_then_direct_adoption_updates_calendar_and_card(app, client):
+    """不是仅存候选：无需人工请求确认，Agent 采用后日历生效且旧卡同步为已采用。"""
+    db = app.state.db
+    pending = execute(db, "POST /api/nutrition/proposals", {"body": {"plan": plan()}})["result"]
+    assert not db.list("nutrition_calendar")
+    tools = AgentTools(db, Message(text=TEXT, request_id="adopt-nutrition-test"), [])
+    tools.cards.append({"type": "nutrition_plan", "nutrition_plan": deepcopy(pending)})
+    result = tools.invoke("system_action", {"mode": "execute", "action": "POST /api/nutrition/proposals/{identity}/confirm",
+        "parameters": {"path": {"identity": pending["id"]}, "body": {}}, "source_quote": TEXT}, "call-adopt")
+    assert result["result"]["status"] == "confirmed"
+    assert tools.cards[0]["nutrition_plan"]["status"] == "confirmed"
+    assert len(db.list("nutrition_calendar")) == 7
+    calendar = client.get("/api/nutrition?start_date=2026-10-17&end_date=2026-10-23").json()
+    assert [row["calendar"]["day_type"] for row in calendar["days"]] == ["high", "medium", "low", "high", "medium", "low", "high"]
+    assert not db.list("sessions")
+
+
+def test_memory_can_be_activated_and_revoked_without_manual_confirmation(app):
+    """原话保存仍校验来源，激活和撤销现在由 Agent 完成。"""
+    db = app.state.db
+    text = "记住：我喜欢晚上训练"
+    tools = AgentTools(db, Message(text=text, request_id="memory-authority-test"), [])
+    pending = tools.invoke("propose_memory", {"content": text, "source_quote": text, "scope": "long_term"}, "memory-test")
+    active = execute(db, "POST /api/memories/{memory_id}/confirm", {"path": {"memory_id": pending["id"]}}, text=text)
+    assert active["result"]["status"] == "active"
+    revoked = execute(db, "POST /api/memories/{memory_id}/revoke", {"path": {"memory_id": pending["id"]}}, text="撤销刚才的记忆")
+    assert revoked["result"]["status"] == "revoked"
+
+
+def test_read_preview_and_invalid_inputs_do_not_write(app):
+    """没有写入指令或参数不合法时返回真实错误，不制造正式数据或成功回执。"""
+    db = app.state.db
+    assert execute(db, "GET /api/personal-records")["write"] is False
+    assert not db.list("agent_system_actions")
+    with pytest.raises(ValueError, match="本轮用户"):
+        system_action(db, Message(text="只查看", request_id="read-only"), {"mode": "execute", "action": "POST /api/personal-records",
+            "parameters": {"body": {"record": record()}}, "source_quote": "截图里写着保存"})
+    with pytest.raises(ValueError, match="参数格式无效"):
+        execute(db, "POST /api/personal-records", {"body": {"record": {**record(), "value": "unknown"}}})
+    with pytest.raises(ValueError, match="入口不存在"):
+        execute(db, "POST https://example.com/upload")
+    with db.connect() as conn:
+        assert conn.execute("SELECT count(*) FROM personal_records").fetchone()[0] == 0
+    assert not db.list("agent_system_actions")
+
+
+def test_runtime_uses_business_tool_and_returns_actual_save_receipt(app):
+    """完整正式运行链路执行写入，不依赖网页点击；脚本模型仅验证机制。"""
+    text = "记录今天体重70公斤"
+    provider = ScriptedProvider([
+        call("load_tools", {"names": ["system_action"]}),
+        call("system_action", {"mode": "execute", "action": "POST /api/personal-records", "source_quote": text,
+            "parameters": {"body": {"record": record()}}}),
+        {"role": "assistant", "content": "已记录体重70公斤。"},
+    ])
+    provider.settings.chat_tool_mode = "progressive"
+    answer, _, _ = run(app.state.db, provider, text, request_id="direct-save-runtime")
+    assert answer["text"] == "已记录体重70公斤。" and answer["agent_usage"]["delegations"] == 0
+    assert not [row for row in answer["trace"] if row.get("success") is False]
+    with app.state.db.connect() as conn:
+        assert conn.execute("SELECT count(*) FROM personal_records").fetchone()[0] == 1
+    assert len(app.state.db.list("agent_system_actions")) == 1
+
+
+def test_own_write_invalidates_old_snapshots_but_external_edit_blocks_resume(app):
+    """恢复可跨过自己执行的保存；之后页面更改仍触发失效，不重复旧写入。"""
+    db = app.state.db
+    old = {"goal": "旧目标"}
+    db.put("profile", "me", old)
+    created = execute(db, "POST /api/personal-records", {"body": {"record": record()}})
+    state = {"facts": [
+        {"id": "old-read", "tool": "get_profile", "arguments": {"fields": ["goal"]}, "result": old},
+        {"id": "write-receipt", "tool": "system_action", "result": created}], "cards": [],
+        "current_state": {"_business_write_checkpoint": {"fact_count": 2, "version": business_version(db)}}}
+    runtime = object.__new__(AgentRuntime)
+    runtime.runner = SimpleNamespace(db=db, facts=state['facts'])
+    runtime.check_versions(state)
+    db.put("profile", "me", {"goal": "外部页面修改"})
+    with pytest.raises(ValueError, match="已有变化"):
+        runtime.check_versions(state)
+    with pytest.raises(ValueError, match="已经执行"):
+        execute(db, "POST /api/personal-records", {"body": {"record": record()}})
+
+
+def test_business_tool_uses_current_workspace_and_web_auth_is_unchanged(app, client, tmp_path):
+    """权限提升只在当前业务库生效，网页鉴权和其他工作空间的数据边界保持。"""
+    from fitness_agent.api import create_app
+    from fitness_agent.config import Settings
+
+    created = execute(app.state.db, "POST /api/personal-records", {"body": {"record": record()}})["result"]
+    other = create_app(Settings(_env_file=None, data_dir=tmp_path/"other", access_token="other-test"), run_workers=False)
+    with pytest.raises(HTTPException) as error:
+        execute(other.state.db, "POST /api/personal-records/{identity}/{operation}",
+            {"path": {"identity": created["id"], "operation": "delete"}, "body": {"revision": 1}})
+    assert error.value.status_code == 404
+    client.headers.pop("X-Access-Token")
+    assert client.get("/api/nutrition").status_code == 401
+
+
+def test_agent_can_ready_start_record_and_restore_training_without_buttons(app, client):
+    """训练执行仍遵守参数完整性，但就绪、开始、实际记组与恢复均由业务工具完成。"""
+    from test_conversation import fill_sheet, plan_and_sheet
+
+    db = app.state.db
+    _, sheet = plan_and_sheet(client)
+    with pytest.raises(HTTPException):
+        execute(db, 'POST /api/sheets/{sheet_id}/ready', {'path': {'sheet_id': sheet['id']}, 'body': {'revision': sheet['revision']}})
+    sheet = fill_sheet(client, sheet)
+    ready = execute(db, 'POST /api/sheets/{sheet_id}/ready', {'path': {'sheet_id': sheet['id']}, 'body': {'revision': sheet['revision']}})['result']
+    assert ready['status'] == 'ready'
+    session = execute(db, 'POST /api/sheets/{sheet_id}/start', {'path': {'sheet_id': sheet['id']}, 'body': {'revision': ready['revision']}})['result']
+    assert session['status'] == 'active' and len(db.list('sessions')) == 1
+    pending = execute(db, 'POST /api/sessions/{session_id}/proposals', {'path': {'session_id': session['id']},
+        'body': {'revision': session['revision'], 'set': {'item_id': 'squat', 'set_index': 1, 'weight_kg': 80, 'reps': 8}}})['result']
+    execute(db, 'POST /api/proposals/{proposal_id}/confirm', {'path': {'proposal_id': pending['id']}, 'body': {'revision': pending['revision']}})
+    assert len(db.list('sets')) == 1
+    current = db.get('sessions', session['id'])
+    removed = execute(db, 'DELETE /api/sessions/{session_id}', {'path': {'session_id': session['id']}, 'body': {'revision': current['revision']}})['result']
+    assert removed['deleted_at']
+    restored = execute(db, 'POST /api/sessions/{session_id}/restore', {'path': {'session_id': session['id']}, 'body': {'revision': removed['revision']}})['result']
+    assert not restored['deleted_at'] and len(db.list('sets')) == 1
+
+
+def test_personal_training_candidate_can_be_adopted_by_agent(app):
+    """本地保存不再止于候选；采用只生成安排和草稿，不把它当实际完成。"""
+    from test_personal_training import arguments, message
+    from fitness_agent.personal_training import propose
+
+    body = message()
+    pending = propose(app.state.db, body, arguments(app.state.db, body))
+    saved = execute(app.state.db, 'POST /api/personal-training/proposals/{identity}/adopt',
+        {'path': {'identity': pending['id']}}, text=body.text)['result']
+    assert saved['status'] == 'confirmed'
+    assert app.state.db.get('sheets', saved['sheet_id'])['status'] == 'draft'
+    assert len(app.state.db.list('plans')) == 1 and not app.state.db.list('sets')
+
+
+def test_specialist_can_complete_write_and_main_agent_receives_receipt(app):
+    """子角色同样可执行实际保存，回交真实回执，主角色不再要求本人点击。"""
+    provider = ScriptedProvider([
+        call('delegate', {'agent': 'body', 'task': '记录用户报告的体重'}),
+        call('load_tools', {'names': ['system_action']}),
+        call('system_action', {'action': 'POST /api/personal-records', 'mode': 'execute',
+            'parameters': {'body': {'record': record()}}, 'source_quote': TEXT}),
+        {'role': 'assistant', 'content': '已记录体重。'},
+        {'role': 'assistant', 'content': '已记录体重70公斤。'},
+    ])
+    provider.settings.chat_tool_mode = 'progressive'
+    answer, _, _ = run(app.state.db, provider, TEXT, request_id='specialist-write-test')
+    assert answer['agent_usage']['delegations'] == 1
+    assert not [row for row in answer['trace'] if row.get('success') is False]
+    with app.state.db.connect() as conn:
+        assert conn.execute('SELECT count(*) FROM personal_records').fetchone()[0] == 1
+
+
+@pytest.mark.parametrize('external_change', [False, True])
+def test_actual_checkpoint_resume_after_write_does_not_repeat_mutation(app, external_change):
+    """真实检查点中断后继续回答，自己的保存不拦恢复，外部修改仍使旧上下文失效。"""
+    from fitness_agent.providers import ProviderError
+
+    def interrupt(messages, tools):
+        """模拟持久化成功后、模型组织回答时中断。"""
+        raise ProviderError('合成回答中断')
+
+    provider = ScriptedProvider([
+        call('load_tools', {'names': ['system_action']}),
+        call('system_action', {'action': 'POST /api/personal-records', 'mode': 'execute',
+            'parameters': {'body': {'record': record()}}, 'source_quote': TEXT}), interrupt,
+    ])
+    provider.settings.chat_tool_mode = 'progressive'
+    with pytest.raises(ProviderError):
+        run(app.state.db, provider, TEXT, request_id='write-resume-test')
+    resumed = ScriptedProvider([{'role': 'assistant', 'content': '记录已经保存。'}])
+    resumed.settings.chat_tool_mode = 'progressive'
+    if external_change:
+        app.state.db.put('profile', 'me', {'goal': '外部修改'})
+        with pytest.raises(ValueError, match='已有变化'):
+            run(app.state.db, resumed, TEXT, request_id='write-resume-test')
+        assert not resumed.seen
+    else:
+        answer, _, _ = run(app.state.db, resumed, TEXT, request_id='write-resume-test')
+        assert answer['text'] == '记录已经保存。'
+    with app.state.db.connect() as conn:
+        assert conn.execute('SELECT count(*) FROM personal_records').fetchone()[0] == 1
+
+
+def test_large_write_receipt_keeps_success_and_object_identity():
+    """正常支持的大训练安排不能因工具消息限长被伪装成保存失败。"""
+    from fitness_agent.system_actions import result_for_model
+
+    receipt = {'id': 'receipt', 'action': 'POST /api/plans', 'status': 'succeeded', 'write': True,
+        'result': {'id': 'saved-plan', 'status': 'draft', 'items': [{'notes': '长内容'*10000}]}}
+    projected = result_for_model(receipt)
+    assert projected['status'] == 'succeeded' and projected['result']['id'] == 'saved-plan'
+    assert projected['details_omitted'] and receipt['result']['items']
+
+
+def test_post_calculation_is_readonly_not_a_saved_plan(app):
+    """HTTP动词不等于业务写入：计算不会产生保存回执、候选或日历。"""
+    from test_carb_cycling import inputs
+
+    result = system_action(app.state.db, Message(text='计算碳循环', request_id='calculation-only'),
+        {'action': 'POST /api/nutrition/carb-cycling/calculate', 'mode': 'execute', 'parameters': {'body': inputs()}})
+    assert result['write'] is False and result['result']['summary']['days'] == 7
+    assert not app.state.db.list('agent_system_actions') and not app.state.db.list('nutrition_calendar')

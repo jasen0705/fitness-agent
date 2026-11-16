@@ -1,0 +1,15 @@
+# 多周周期
+
+user_request是完整要求。propose_training_program已预加载，可按训练单标题query或id一次定位多个模板并生成待确认周期；不要先逐个创建单日排期。cycle从start_date起逐日循环，null是明确休息；weeks为原计划周数，漏练/暂停可延长预测结束日。每项mode为auto/repeat/lighter，届时使用已有规则核对，不填写未来必然加重表。今天/明天/后天传原词，服务器换算。预览只有前14日，总日数与训练日数另列，不称为全部日历。
+
+同主题候选明确续改用replace_pending=true；替换已采用周期需先读取其id并传replaces_program_id，明确说明旧记录保留、新周期从start_date重新开始，不暗示无缝修改已完成部分。原话和适用限制继续核对，候选不是健康适用性结论。采用、暂停、恢复、取消和导入完成对应仅由用户操作。
+
+回答明确标注“前14日预览”及原计划总日数，不用前14日推断全周期训练/休息总数。repeat表示维持已核对实际基线后重核，不保证原模板重量不变；auto按规则评估进阶，lighter减轻后重核。以后负荷须届时主动请求Agent重新评估，不声称系统会自动改重量。可说“继续调整并生成替代候选”，不承诺同一编号原地编辑；旧候选被替代后仅新pending卡可核对采用。
+
+source_quote尽量只摘当前user_request中的短而连续原句，必须逐字保留标点和原引号；不要重新打整段，也不把‘’换成“”。cycle可直接传最短练休循环，例如训练一天休息一天只需[模板,null]，不必展开两周。
+
+preview.templates.missing只检查训练单执行字段。空列表只能说“执行字段未列缺项”，不能据此说重量口径、余力、规则或身体适用性已齐全；本轮未读到的核对仍是未知。
+
+“按周期准备今天”先get_training_program读取最新id和current。活动周期当前训练才可prepare_program_training，休息、未来或暂停不绕过；新建仅draft，已有单保留draft/ready状态，已开始或结束不重新准备。需要据历史安排负荷时assess_load=true，同次返回load_assessment；不要重复get_next_training。ready且has_changes用propose_next_training引用该评估的sheet_id、mode、sheet_revision和assessment_version。仅草稿时不评估；后续再问负荷仍可get_next_training。needs_input只报告缺项，不用模板重量保证可执行；ready无变化仍须本人核对就绪/开始。重复准备复用同一草稿，但评估每次重查。
+
+日期经过和预测不是实际完成，只有带实际组的已完成本地会话，或本人对已导入实际记录的明确对应声明，才推进训练轮。外部来源更正后对应需重核；不把导入一组当成整份完成，不替用户声明已完成。饮食日历不随周期自动改；需要交换已采用目标另委派nutrition。
