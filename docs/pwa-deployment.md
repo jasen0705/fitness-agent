@@ -44,7 +44,7 @@ PWA 能使用网页已有的图片上传与聊天能力。离线时只保证已�
 
 本轮本机：后端云入口、CORS、鉴权及相关回归 34 项通过；前端完整测试和 PWA 构建通过。无头 Chromium 验证 manifest、图标、离线界面、无 API 缓存及手动更新不自动刷新输入。浏览器断网模拟下 navigator.onLine 仍为 true，因此离线验收依据为网络禁用后的缓存启动和真实连接失败界面，不据此声称实测了 iOS 离线事件。
 
-Docker Desktop 的 Linux daemon 未运行，本机未构建容器。新仓库 CI 会在 Linux 构建镜像并做合成容器读写、重启、鉴权检查；应查看实际 CI 结果。PWA 与前后端适配检查不等于付费模型质量、云端可用性或 iPhone 真机验收。
+Docker Desktop 的 Linux daemon 未运行，本机未构建容器。新仓库 [Linux CI](https://github.com/jasen0705/lianji-pwa/actions/runs/43789279037) 已通过前端完整测试/构建、后端云入口测试、Docker 镜像构建；容器内合成资料写入与重启保持、访问码鉴权、纯色 PNG 真实解码上传均通过，没有调用模型。PWA 与前后端适配检查不等于付费模型质量、云端可用性或 iPhone 真机验收。
 
 Vite 已升级至 6.4.6。`npm audit --omit=dev` 无已知问题；构建用 Workbox 依赖链仍报告 6 项低/中等级 advisory，未使用强制降级插件的自动修复。最终发布的是静态文件，未在 Vercel 对外运行构建工具服务。
 
@@ -56,3 +56,5 @@ Vite 已升级至 6.4.6。`npm audit --omit=dev` 无已知问题；构建用 Wor
 - [Vercel FastAPI](https://vercel.com/docs/frameworks/backend/fastapi)：函数化运行、后台任务替代机制。
 - [Vercel Functions 限制](https://vercel.com/docs/functions/limitations)：执行生命周期和请求体限制；当前方案不把个人数据上传代理放进函数。
 - [Apple HealthKit 配置](https://developer.apple.com/documentation/healthkit/setting-up-healthkit)：原生能力边界。
+
+发布记录：私有仓库 https://github.com/jasen0705/lianji-pwa ，初次源代码提交 cd0f920；479 个文件的远端 Git blob/mode/type 与本地一致。Vercel 账户连接尚未完成，因此本轮未声称完成项目绑定或公网端到端验收。
