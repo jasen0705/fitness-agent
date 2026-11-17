@@ -52,7 +52,7 @@ docker run -d --name lianji-api --restart unless-stopped \
   -v lianji-data:/data lianji-api
 ```
 
-在云主机上通过 HTTPS 反向代理访问容器；托管容器平台使用平台的 HTTPS 域名。`/healthz` 用于存活检查，`/api/*` 仍需个人访问码。只部署一个后端实例；持久目录归 UID 10001 所有。
+在云主机上通过 HTTPS 反向代理访问容器；托管容器平台使用平台的 HTTPS 域名。`/healthz` 用于存活检查，个人数据 API 仍需设备会话或兼容访问头。只部署一个后端实例；持久目录归 UID 10001 所有。
 
 Ubuntu 24.04 可使用 [systemd 原生部署](docs/pwa-deployment.md#ubuntu-云主机直接部署)：`deploy/install-ubuntu.sh` 安装服务、开机启动和退出恢复，数据目录归专用 `lianji` 用户所有。本次华为云主机采用此方式。
 

@@ -27,6 +27,8 @@ PWA 安装不需要 Mac、App Store 上架或开发者年费。通过 Safari 分
 
 本方式要求当前同源 HTTPS 转发，保持 `VITE_API_ORIGIN` 未设置。入口走 API 路径绕过旧 PWA 导航缓存；认证后会清除旧版浏览器访问头。后端返回非秘密身份摘要供前端隔离草稿，不把 Cookie 暴露给 JavaScript。Safari 登录后再添加到主屏幕；WebKit 文档说明 iOS/iPadOS 17.2 起会复制 Cookie 到新安装的 Web App，之后两边存储独立。本轮不声称已完成 iPhone 真机验收。
 
+2026-11-17 私密入口实现提交 `2468934`，Vercel `dpl_HviN65WMUNmguDdLDQRJG8porGcM` 已 READY，[四项 CI](https://github.com/jasen0705/lianji-pwa/actions/runs/44040593345) 全部通过。本机相关后端测试 41 项、Ruff、前端完整测试及构建通过。独立 Chrome 验证未登录拒绝、无访问码表单、入口清除旧访问头、HttpOnly/Secure/Strict Cookie、刷新、仅 Cookie 重新打开和设备退出。合成临时实例另验证 5.53MB 图片上传、缩略图解码、继续输入及增量 SSE 均无需访问头；网关随后恢复正式 8080 服务，临时实例停止。没有模型调用、个人截图上传或正式训练记录写入。主机保留基础版本 `468bda3`，本轮仅补丁更新 `backend/fitness_agent/api.py`，补丁提交另记在 `/opt/lianji/PRIVATE_ENTRY_RELEASE`。
+
 Vercel 适合托管 React 静态前端。现有后端依赖 SQLite WAL、附件文件、进程内后台任务和 LangGraph SQLite 检查点，不能原样当作无持久磁盘的按请求函数运行。Vercel 支持 FastAPI 不等于现有持久化与后台执行自动兼容；如以后坚持后端也放 Vercel，需要迁移数据库、对象存储和持久任务，属于另一项改造。
 
 个人自用先保留后端设计：一个 Python 后端实例 + 持久磁盘 + HTTPS，可使用容器或下文的 Ubuntu systemd 方式。在确定供应商、地域、磁盘与备份费用后才创建付费资源。Vercel 前端额度和模型费用分别计算，不承诺所有环节永久免费。
@@ -56,7 +58,7 @@ PWA 能使用网页已有的图片上传与聊天能力。离线时只保证已�
 1. 准备 `deploy/cloud.env.example` 中的配置；个人访问码至少 24 位，替换示例值，模型名称和计价按实际账号填写。
 2. 构建 `docker build -t lianji-api .`。设置 `FITNESS_DATA_DIR=/data`，把持久磁盘挂到 `/data`，目录需允许 UID 10001 写入。
 3. 单个容器、单个 Python worker 运行。不要横向扩容多个独立 SQLite 副本，也不要把数据目录放在临时容器文件系统里。
-4. 后端提供 HTTPS，端口由 `PORT` 指定，默认 8080。健康检查是 `/healthz`，不公开配置、记录或预算；所有 `/api/*` 仍需访问码。
+4. 后端提供 HTTPS，端口由 `PORT` 指定，默认 8080。健康检查是 `/healthz`，不公开配置、记录或预算；个人数据 API 仍需设备会话或兼容访问头，只有无数据的入口引导页公开。
 5. 设置后端 `FITNESS_ALLOWED_ORIGINS=["https://your-project.vercel.app"]`；免费网关方式保持前端 `VITE_API_ORIGIN` 未设置，直连自有 HTTPS 域名时才设置该变量，随后重新部署前端。
 6. 用手机 Safari 验收登录、截图上传、聊天和看板，再添加到主屏幕。云实例重启后应能读回已有记录。
 
