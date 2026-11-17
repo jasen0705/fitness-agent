@@ -2,16 +2,18 @@
 
 2026-11-16。采用用户选定的 A 清爽总览，目标是电脑关机后仍能在 iPhone 使用。
 
-2026-11-17 当前状态：Python 后端已部署至用户购买的华为云上海 Ubuntu 24.04.4 主机，使用 systemd 与持久数据目录；真实主机验收通过。由于尚无自有域名，ICP备案、HTTPS 与 Vercel 前端连接仍未完成，手机尚不能独立使用完整服务，个人历史也未迁移。
+2026-11-17 当前状态：Python 后端已部署至用户购买的华为云上海 Ubuntu 24.04.4 主机，使用 systemd 与持久数据目录。用户选择先用免费入口后，已复用已有 ngrok 免费开发域名接通 Vercel，网关也在云主机上运行，电脑关机不影响这些服务。公网 HTTP 与独立 Chrome 的移动视口验收通过；个人历史未迁移，iPhone 真机和真实模型回复尚未验收。
 
 ## 可行方案
 
 ```mermaid
 flowchart LR
-    phone[iPhone 主屏幕 PWA] -->|HTTPS / 个人访问码| api[独立 Python 云后端]
-    vercel[Vercel 静态前端] --> phone
+    phone[iPhone 主屏幕 PWA] -->|HTTPS / 个人访问码| vercel[Vercel 静态前端与 API 外部路由]
     github[私有 GitHub 仓库] -->|推送后构建| vercel
-    api --> disk[持久磁盘 /data\n记录、附件、检查点、费用账本]
+    vercel --> gateway[ngrok 免费 HTTPS 开发网关]
+    gateway --> agent[云主机 ngrok 后台服务]
+    agent --> api[同机 Python 后端]
+    api --> disk[持久目录\n记录、附件、检查点、费用账本]
     api --> models[模型服务]
 ```
 
@@ -27,9 +29,19 @@ PWA 能使用网页已有的图片上传与聊天能力。离线时只保证已�
 
 导入新私有仓库，Production Branch 为 `main`，Root Directory 为 `frontend`，Framework 为 Vite。仓库的 `frontend/vercel.json` 已包含构建和 SW 更新缓存头。
 
-只设置公开变量 `VITE_API_ORIGIN=https://api.example.com`，地址不含 `/api`、凭据或路径。它会进入客户端；模型 Key、个人访问码、数据库密码只能在后端配置。暂时没有云后端时页面会显示连接失败，不能将前端部署成功称作整套服务已经可用。
+当前免费方式不设置 `VITE_API_ORIGIN`，浏览器使用同源 `/api/*`，由外部路由转发到 ngrok，并以请求头 transform 设置 `ngrok-skip-browser-warning=1`。没有添加 Vercel Function，也没有向路由注入后端访问码；模型 Key、个人访问码和 ngrok Authtoken 都不进入客户端或仓库。
 
-所有 API、流式连接、附件预览和媒体均使用同一来源函数 `apiUrl`。浏览器直连 HTTPS 后端，不经 Vercel Function 转发 10MB 截图上传。后端的 `FITNESS_ALLOWED_ORIGINS` 只放正式前端的精确域名，禁止 `*` 或整个 `*.vercel.app`。
+所有 API、流式连接、附件预览和媒体均使用同一来源函数 `apiUrl`，保持原有鉴权和 `no-store`。后端的 `FITNESS_ALLOWED_ORIGINS` 只放正式前端的精确域名，禁止 `*` 或整个 `*.vercel.app`。以后如使用自己的 HTTPS 域名直连，可设置公开变量 `VITE_API_ORIGIN=https://api.example.com`，地址不含 `/api`、凭据或路径；届时不再经过 Vercel 外部路由。
+
+### 免费开发入口
+
+复用用户此前创建的 ngrok 免费账号及其固定开发域名 `powdering-coping-relish.ngrok-free.dev`，不购买域名或升级套餐。官方 Linux Deb 安装 ngrok 3.39.13，安装包 SHA256 与签名 APT 元数据一致。`deploy/lianji-ngrok.service` 使用专用 `lianji` 用户启动 `/usr/local/bin/ngrok`，只转发到 `127.0.0.1:8080`，启用开机启动和退出重试，关闭请求内容检查，不额外开放 Web 入站端口。
+
+实际凭据在服务器 `/etc/lianji-ngrok.yml`，权限 `0640 root:lianji`；仓库只保留 `deploy/ngrok.yml.example`。执行 `ngrok config check --config=/etc/lianji-ngrok.yml` 后安装并启动该 systemd 单元。前端路由里的请求标记仅跳过 ngrok 提示页，不替代后端访问码。
+
+免费额度以账号后台为准，官方当前列出每月 1GB 传输、20,000 次 HTTP 请求等限制，耗尽可能暂停；没有自动升级付费套餐。Vercel 外部代理最长 120 秒，现有对话组件有四次流式重连和 5 秒状态轮询，重连不会重发问题。本次只验证了短流式传输，尚未单独验证超过 120 秒的公网恢复。本方式是免费开发入口，不代表已经完成自有域名的备案部署。
+
+`f4e0b4b` 对应 Vercel 部署 `dpl_FvmQcTocLEosA6kRuyjVvHA2xv2X` 为 READY，[四项 CI](https://github.com/jasen0705/lianji-pwa/actions/runs/44024176748) 全部通过。独立临时实例 `/var/lib/lianji-gateway-acceptance` 验证了 5,534,420 字节的 600×3072 合成 PNG 经 Vercel 上传、鉴权缩略图显示、输入框继续编辑，以及相隔约一秒的增量 SSE；测试服务已停止，网关已切回正式后端。独立 Chrome 移动视口验证正式站点登录状态、模型配置完整和输入框，没有提交聊天消息或请求模型。截图保存在本机私密缓存，未上传个人图片或写入正式训练记录。
 
 ## 后端部署
 
@@ -37,7 +49,7 @@ PWA 能使用网页已有的图片上传与聊天能力。离线时只保证已�
 2. 构建 `docker build -t lianji-api .`。设置 `FITNESS_DATA_DIR=/data`，把持久磁盘挂到 `/data`，目录需允许 UID 10001 写入。
 3. 单个容器、单个 Python worker 运行。不要横向扩容多个独立 SQLite 副本，也不要把数据目录放在临时容器文件系统里。
 4. 后端提供 HTTPS，端口由 `PORT` 指定，默认 8080。健康检查是 `/healthz`，不公开配置、记录或预算；所有 `/api/*` 仍需访问码。
-5. 设置后端 `FITNESS_ALLOWED_ORIGINS=["https://your-project.vercel.app"]` 和前端 `VITE_API_ORIGIN`，重新部署前端。
+5. 设置后端 `FITNESS_ALLOWED_ORIGINS=["https://your-project.vercel.app"]`；免费网关方式保持前端 `VITE_API_ORIGIN` 未设置，直连自有 HTTPS 域名时才设置该变量，随后重新部署前端。
 6. 用手机 Safari 验收登录、截图上传、聊天和看板，再添加到主屏幕。云实例重启后应能读回已有记录。
 
 本机数据迁移不在本轮自动执行。迁移时先停止写入，保留完整可恢复备份；把现有数据目录中的数据库、附件与检查点一起迁移，检查旧路径的兼容性及记录数量，再切换手机入口。不得上传个人库或备份到 GitHub，也不得只拷一个正在写入的 SQLite 主文件而漏掉 WAL。
@@ -46,7 +58,7 @@ PWA 能使用网页已有的图片上传与聊天能力。离线时只保证已�
 
 Ubuntu 24.04 也可以直接使用系统 Python 与 systemd，不依赖 Docker 镜像拉取。将源码放在 `/opt/lianji/app`，将真实云配置单独放在 `/etc/lianji/cloud.env`，其中 `FITNESS_DATA_DIR=/var/lib/lianji`，配置不得放入 Git 或源码归档。以 root 执行 `bash /opt/lianji/app/deploy/install-ubuntu.sh`：安装 Python 虚拟环境、FFmpeg，注册 `lianji.service` 并启用开机启动和退出恢复。
 
-服务使用专用 `lianji` 用户，数据保存在 `/var/lib/lianji`，仅监听 `127.0.0.1:8080`。正式接入前配置反向代理、HTTPS、精确前端来源和 Vercel 的 `VITE_API_ORIGIN`；中国内地服务器按要求完成备案再开放网站访问。没有正式域名时可以经 SSH 隧道做内部验收，不将 HTTP 地址或自签名证书接到正式 PWA。
+服务使用专用 `lianji` 用户，数据保存在 `/var/lib/lianji`，仅监听 `127.0.0.1:8080`。当前通过上文的免费开发网关接入；正式自有域名部署时配置反向代理、HTTPS、精确前端来源及 `VITE_API_ORIGIN`，并按服务器地域办理所需备案。不将 HTTP 地址或自签名证书接到正式 PWA。
 
 运行状态用 `systemctl status lianji.service` 检查，日志用 `journalctl -u lianji.service` 查看。重启服务不会清空数据目录。此安装方式的运行验收需在实际 Ubuntu 主机上执行，不能用脚本语法检查替代。
 
@@ -72,9 +84,11 @@ Vite 已升级至 6.4.6。`npm audit --omit=dev` 无已知问题；构建用 Wor
 - [Vercel FastAPI](https://vercel.com/docs/frameworks/backend/fastapi)：函数化运行、后台任务替代机制。
 - [Vercel Functions 限制](https://vercel.com/docs/functions/limitations)：执行生命周期和请求体限制；当前方案不把个人数据上传代理放进函数。
 - [Apple HealthKit 配置](https://developer.apple.com/documentation/healthkit/setting-up-healthkit)：原生能力边界。
+- [ngrok 官方 v3 配置](https://github.com/ngrok/ngrok-docs/blob/main/gateway/agent/config/v3.mdx)、[后台服务](https://ngrok.com/docs/gateway/agent/service)、[免费额度及提示页](https://ngrok.com/docs/pricing-limits/free-plan-limits)：复用已有免费账号，保留应用鉴权。
+- [Vercel 路由 transform](https://vercel.com/docs/project-configuration/vercel-json)、[代理时限](https://vercel.com/docs/limits)：使用平台转发与请求头设置，没有新增函数或客户端网关逻辑。
 
 发布记录：私有仓库 https://github.com/jasen0705/lianji-pwa ，初次源代码提交 cd0f920；479 个文件的远端 Git blob/mode/type 与本地一致。2026-11-17 已连接 Vercel Hobby 项目 `jensiaos-projects/lianji-pwa`，GitHub 来源为 `jasen0705/lianji-pwa` 的 `main`，根目录 `frontend`，Vite / npm ci / npm run build / dist。
 
-2026-11-17 生产前端：https://lianji-pwa.vercel.app 。首次 Git 部署 `dpl_C7iGWEJneq45AUVdGZbgdqSBuGKz` 为 READY，构建提交 9c281db。首页、manifest、SW 与 180/192/512 图标均返回 200；standalone 与更新缓存头正确。首次前端发布时云后端尚未创建；此后后端已部署，当前等待域名、备案和 HTTPS，仍未设置 VITE_API_ORIGIN，因此前端 `/api/status` 为 404，聊天、识别和数据保存尚不可用。用户自行购买了本次服务器，本轮没有额外创建付费资源，个人记录未迁移。
+2026-11-17 生产前端：https://lianji-pwa.vercel.app 。首次 Git 部署 `dpl_C7iGWEJneq45AUVdGZbgdqSBuGKz` 为 READY，构建提交 9c281db。首页、manifest、SW 与 180/192/512 图标均返回 200；standalone 与更新缓存头正确。首次发布时云后端尚未创建，`/api/status` 为 404；之后用户购买服务器，后端部署成功；本次用户又选择免费开发入口，现已按上文接通，未登录 API 返回 JSON 401，正确访问码返回 JSON 200。没有额外购买域名或升级套餐，个人记录未迁移。
 
 [本次完整 CI](https://github.com/jasen0705/lianji-pwa/actions/runs/44016401202) 的前端、后端、Docker 与 Ubuntu 24.04 原生安装四项任务均通过；以上实际主机结果另外验证了用户购买的服务器，二者不替代公网或真机验收。

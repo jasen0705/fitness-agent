@@ -70,3 +70,4 @@ Thumbs.db
 
 # Actual cloud configuration is private; retain only its .example.
 deploy/*.env
+deploy/ngrok.yml

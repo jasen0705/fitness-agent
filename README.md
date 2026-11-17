@@ -4,12 +4,12 @@
 
 ## 当前部署状态
 
-前端已部署：https://lianji-pwa.vercel.app ，GitHub `main` 已关联 Vercel 的 `lianji-pwa` 项目。PWA 安装文件已验证。**云后端已部署至华为云上海 Ubuntu 24.04，等待自有域名、备案、HTTPS 和前端连接；手机当前仍不能使用完整服务。**实际主机的健康、鉴权、来源限制、重启恢复，以及隔离的合成长图上传和数据持久性检查通过；未调用付费模型，个人历史未迁移。详见 [部署记录](docs/pwa-deployment.md)。
+入口：https://lianji-pwa.vercel.app 。**Vercel 前端已通过用户已有 ngrok 免费开发域名接通华为云上海后端，服务独立于电脑运行。**浏览器已验证访问码、5.53MB 合成长图上传、缩略图、可编辑输入框和逐段 SSE；正式后端配置读取与鉴权通过。没有调用付费模型，也没有迁移个人历史；iPhone 真机仍待用户验收。详见 [部署记录](docs/pwa-deployment.md)。
 
 ## 部署结论
 
 - **可行**：GitHub 保存源代码，Vercel 托管 PWA，独立云后端处理 Agent、图片识别和记录。电脑关机不影响已部署的云服务。
-- **已部署后端，公网接入待完成**：现有 SQLite、附件和任务检查点保存在云主机持久目录；需要 HTTPS 接入地址才能连接 Vercel 前端。
+- **免费开发入口已接通**：SQLite、附件和任务检查点保存在云主机持久目录，ngrok 网关与后端均启用开机启动。免费档有每月 1GB 流量、20,000 次 HTTP 请求等额度，耗尽可能暂停服务，不自动升级付费套餐。
 - **不需要上架**：iPhone Safari 分享 → 添加到主屏幕。无需 Mac 或开发者年费。
 - **离线边界**：缓存界面可以启动；聊天、识别和保存需要联网。PWA 不直接获得 HealthKit 原生权限，本轮未接入通知。
 
@@ -22,13 +22,17 @@ backend/tests/            合成数据回归检查
 skills/agent/             Agent 提示与领域规则
 third_party/gymcoach/     已有教练提示参考及原许可
 deploy/cloud.env.example  后端配置示例，不含真实密钥
+deploy/lianji-ngrok.service 云端免费网关的开机启动配置
+deploy/ngrok.yml.example  ngrok 配置示例，不含实际凭据
 Dockerfile                单实例 Python 后端
 docs/pwa-deployment.md    可行性、迁移步骤、测试范围与限制
 ```
 
 ## Vercel 前端
 
-导入本私有仓库，Production Branch 选 `main`，Root Directory 选 **`frontend`**，Framework 选 Vite。配置公开变量：
+导入本私有仓库，Production Branch 选 `main`，Root Directory 选 **`frontend`**，Framework 选 Vite。当前免费接入方式**保持 `VITE_API_ORIGIN` 未设置**，让 `/api/*` 经过 `frontend/vercel.json` 中的外部路由转发。该路由在服务端附加 `ngrok-skip-browser-warning`，避免免费网关返回浏览器提示页；仍由后端校验个人访问码。
+
+如果以后改为浏览器直连自己的 HTTPS 后端域名，再配置公开变量：
 
 ```dotenv
 VITE_API_ORIGIN=https://你的后端域名
