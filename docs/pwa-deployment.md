@@ -8,7 +8,7 @@
 
 ```mermaid
 flowchart LR
-    phone[iPhone 主屏幕 PWA] -->|HTTPS / 个人访问码| vercel[Vercel 静态前端与 API 外部路由]
+    phone[iPhone 主屏幕 PWA] -->|HTTPS / 设备 Cookie| vercel[Vercel 静态前端与 API 外部路由]
     github[私有 GitHub 仓库] -->|推送后构建| vercel
     vercel --> gateway[ngrok 免费 HTTPS 开发网关]
     gateway --> agent[云主机 ngrok 后台服务]
@@ -18,6 +18,14 @@ flowchart LR
 ```
 
 PWA 安装不需要 Mac、App Store 上架或开发者年费。通过 Safari 分享菜单选择“添加到主屏幕”。manifest 使用 standalone，包含 180/192/512px 图标及 maskable 图标。
+
+### 私密链接免输码
+
+用户选择私密链接直达。完整链接形如 `https://lianji-pwa.vercel.app/api/auth/entry#enter=<私密凭据>`，实际链接不保存在仓库。服务器用原访问密钥与固定用途标记派生入口凭据，原密钥不放入链接。片段不会随入口 GET 请求或 Referer 发送；引导页先清除地址栏片段，再把凭据提交到同源 `/api/auth/session`，成功后跳回首页。
+
+后端设置 `__Host-lianji-session` Cookie：Secure、HttpOnly、SameSite=Strict、Path=/，有效期 180 天。设备之后打开普通网址即可使用；退出清除 Cookie，不删除记录。换设备、过期或清除浏览器数据后重新打开私密链接。普通 API 继续要求会话或兼容访问头；公共引导页不含密钥、记录或配置。完整私密链接等同访问权限，请勿分享；轮换服务器原访问密钥会使既有链接和 Cookie 失效。
+
+本方式要求当前同源 HTTPS 转发，保持 `VITE_API_ORIGIN` 未设置。入口走 API 路径绕过旧 PWA 导航缓存；认证后会清除旧版浏览器访问头。后端返回非秘密身份摘要供前端隔离草稿，不把 Cookie 暴露给 JavaScript。Safari 登录后再添加到主屏幕；WebKit 文档说明 iOS/iPadOS 17.2 起会复制 Cookie 到新安装的 Web App，之后两边存储独立。本轮不声称已完成 iPhone 真机验收。
 
 Vercel 适合托管 React 静态前端。现有后端依赖 SQLite WAL、附件文件、进程内后台任务和 LangGraph SQLite 检查点，不能原样当作无持久磁盘的按请求函数运行。Vercel 支持 FastAPI 不等于现有持久化与后台执行自动兼容；如以后坚持后端也放 Vercel，需要迁移数据库、对象存储和持久任务，属于另一项改造。
 
@@ -86,6 +94,8 @@ Vite 已升级至 6.4.6。`npm audit --omit=dev` 无已知问题；构建用 Wor
 - [Apple HealthKit 配置](https://developer.apple.com/documentation/healthkit/setting-up-healthkit)：原生能力边界。
 - [ngrok 官方 v3 配置](https://github.com/ngrok/ngrok-docs/blob/main/gateway/agent/config/v3.mdx)、[后台服务](https://ngrok.com/docs/gateway/agent/service)、[免费额度及提示页](https://ngrok.com/docs/pricing-limits/free-plan-limits)：复用已有免费账号，保留应用鉴权。
 - [Vercel 路由 transform](https://vercel.com/docs/project-configuration/vercel-json)、[代理时限](https://vercel.com/docs/limits)：使用平台转发与请求头设置，没有新增函数或客户端网关逻辑。
+- [FastAPI Users CookieTransport](https://github.com/fastapi-users/fastapi-users/blob/master/fastapi_users/authentication/transport/cookie.py)：参考 Cookie 登录与退出做法，未引入依赖或复制账号系统。
+- [WebKit Safari 17.2](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/)：添加到主屏幕时复制登录 Cookie 的版本边界。
 
 发布记录：私有仓库 https://github.com/jasen0705/lianji-pwa ，初次源代码提交 cd0f920；479 个文件的远端 Git blob/mode/type 与本地一致。2026-11-17 已连接 Vercel Hobby 项目 `jensiaos-projects/lianji-pwa`，GitHub 来源为 `jasen0705/lianji-pwa` 的 `main`，根目录 `frontend`，Vite / npm ci / npm run build / dist。
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Circle, LogOut, Save, Wallet } from 'lucide-react';
-import { api, put, setToken } from './api';
+import { api, logout, put } from './api';
 import type { Profile as ProfileData, Status } from './types';
 import { ErrorBox, Loading, Modal, SectionHead, useAction, useResource } from './ui';
 import Memories from './Memories';
@@ -13,8 +13,9 @@ export default function ProfilePage({section='details'}:{section?:ProfileSection
 // 我的资料页面展示个人档案与服务状态，导航子入口定位到相应区域。
   const profile = useResource<ProfileData>(() => api('/profile')); const status = useResource<Status>(() => api('/status'));
   const [memoriesOpen, setMemoriesOpen] = useState(false);
+  const access=useAction();
   useEffect(()=>{const frame=requestAnimationFrame(()=>document.getElementById(`profile-${section}`)?.scrollIntoView({block:'start'}));return()=>cancelAnimationFrame(frame);},[section,!!status.data,!!profile.data]);
-  return <><SectionHead eyebrow="BUILT AROUND YOU" title="我的资料" subtitle="按需要填写，让调整建议更贴近你的实际情况。"><button className="button secondary" onClick={() => setMemoriesOpen(true)}>助手记忆</button></SectionHead>{memoriesOpen && <Modal title="助手记忆" wide onClose={() => setMemoriesOpen(false)}><Memories/></Modal>}<div className="settings-layout"><section id="profile-details" className="profile-anchor"><ErrorBox error={profile.error}/>{profile.data ? <ProfileForm initial={profile.data}/> : !profile.error && <Loading/>}</section><aside className="settings-aside profile-anchor" id="profile-services">{status.data && <><PwaInstallHelp/><Budget status={status.data}/><ServiceStatus status={status.data}/><DailySync/><RetrievalSettings/></>}<ErrorBox error={status.error}/><div className="settings-card profile-anchor" id="profile-access"><h3>私人访问</h3><p className="muted">访问码只保留在当前浏览器会话。换设备时需要重新输入。</p><button className="button secondary" onClick={() => { setToken(''); window.dispatchEvent(new Event('auth-required')); }}><LogOut size={16}/>退出当前设备</button></div></aside></div></>;
+  return <><SectionHead eyebrow="BUILT AROUND YOU" title="我的资料" subtitle="按需要填写，让调整建议更贴近你的实际情况。"><button className="button secondary" onClick={() => setMemoriesOpen(true)}>助手记忆</button></SectionHead>{memoriesOpen && <Modal title="助手记忆" wide onClose={() => setMemoriesOpen(false)}><Memories/></Modal>}<div className="settings-layout"><section id="profile-details" className="profile-anchor"><ErrorBox error={profile.error}/>{profile.data ? <ProfileForm initial={profile.data}/> : !profile.error && <Loading/>}</section><aside className="settings-aside profile-anchor" id="profile-services">{status.data && <><PwaInstallHelp/><Budget status={status.data}/><ServiceStatus status={status.data}/><DailySync/><RetrievalSettings/></>}<ErrorBox error={status.error}/><div className="settings-card profile-anchor" id="profile-access"><h3>私人访问</h3><p className="muted">这台设备会自动记住登录状态。换设备或清除浏览器数据后，重新打开你的私密链接即可。</p><button className="button secondary" disabled={access.busy} onClick={() => void access.act(logout)}><LogOut size={16}/>退出当前设备</button>{access.feedback}</div></aside></div></>;
 }
 function ServiceStatus({ status }: { status: Status }) {
   // 只展示对话服务的实际模型和配置状态，密钥始终留在后端。

@@ -4,7 +4,7 @@
 
 ## 当前部署状态
 
-入口：https://lianji-pwa.vercel.app 。**Vercel 前端已通过用户已有 ngrok 免费开发域名接通华为云上海后端，服务独立于电脑运行。**浏览器已验证访问码、5.53MB 合成长图上传、缩略图、可编辑输入框和逐段 SSE；正式后端配置读取与鉴权通过。没有调用付费模型，也没有迁移个人历史；iPhone 真机仍待用户验收。详见 [部署记录](docs/pwa-deployment.md)。
+入口：https://lianji-pwa.vercel.app 。**Vercel 前端已通过用户已有 ngrok 免费开发域名接通华为云上海后端，服务独立于电脑运行。**首次从个人私密链接打开，设备自动记住登录，无需输入访问码；普通网址不会向未登录设备开放数据。浏览器已验证 5.53MB 合成长图上传、缩略图、可编辑输入框和逐段 SSE；正式后端配置读取与鉴权通过。没有调用付费模型，也没有迁移个人历史；iPhone 真机仍待用户验收。详见 [部署记录](docs/pwa-deployment.md)。
 
 ## 部署结论
 
@@ -30,7 +30,7 @@ docs/pwa-deployment.md    可行性、迁移步骤、测试范围与限制
 
 ## Vercel 前端
 
-导入本私有仓库，Production Branch 选 `main`，Root Directory 选 **`frontend`**，Framework 选 Vite。当前免费接入方式**保持 `VITE_API_ORIGIN` 未设置**，让 `/api/*` 经过 `frontend/vercel.json` 中的外部路由转发。该路由在服务端附加 `ngrok-skip-browser-warning`，避免免费网关返回浏览器提示页；仍由后端校验个人访问码。
+导入本私有仓库，Production Branch 选 `main`，Root Directory 选 **`frontend`**，Framework 选 Vite。当前免费接入方式**保持 `VITE_API_ORIGIN` 未设置**，让 `/api/*` 经过 `frontend/vercel.json` 中的外部路由转发。该路由在服务端附加 `ngrok-skip-browser-warning`，避免免费网关返回浏览器提示页；后端校验设备会话。私密链接的 Cookie 登录要求这条同源 HTTPS 路径，不适用于跨站直连配置。
 
 如果以后改为浏览器直连自己的 HTTPS 后端域名，再配置公开变量：
 

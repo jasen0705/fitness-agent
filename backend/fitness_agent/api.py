@@ -1,11 +1,13 @@
+import hmac
 import io
 import secrets
 from contextlib import asynccontextmanager
+from hashlib import sha256
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -44,6 +46,29 @@ from .models import (
     TrainingSet,
 )
 from .wiki import export_wiki
+
+SESSION_COOKIE = '__Host-lianji-session'
+PRIVATE_ENTRY_PAGE = """<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>打开练记</title><body><p id="status">正在打开你的训练空间…</p>
+<script>
+(async()=>{
+  const key=new URLSearchParams(location.hash.slice(1)).get('enter');
+  history.replaceState(null,'',location.pathname);
+  if(!key){document.getElementById('status').textContent='请打开完整的私密链接。';return;}
+  try{
+    const response=await fetch('/api/auth/session',{method:'POST',headers:{'X-Private-Entry':key}});
+    if(!response.ok)throw new Error();
+    sessionStorage.removeItem('fitness-agent-access-token');
+    location.replace('/');
+  }catch{document.getElementById('status').textContent='暂时无法打开，请重新打开你的私密链接。';}
+})();
+</script></body></html>"""
+
+
+def private_entry_token(access_token):
+    """为私密入口派生独立凭据，不把服务端原访问密钥放进链接或 Cookie。"""
+    return hmac.new(access_token.encode(), b'lianji-private-entry-v1', sha256).hexdigest()
 
 
 def get_access_token(settings):
@@ -113,6 +138,7 @@ def create_app(settings: Settings | None = None, *, run_workers=True, frontend_d
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     db = Database(settings.db_path, settings.monthly_budget, settings.warning_budget)
     access_token = get_access_token(settings) if require_access_code else None
+    entry_token = private_entry_token(access_token or '')
     from .retrieval_jobs import RetrievalJobs, register_retrieval
 
     retrieval_jobs = RetrievalJobs(db, settings)
@@ -178,9 +204,16 @@ def create_app(settings: Settings | None = None, *, run_workers=True, frontend_d
             provided = request.headers.get("X-Access-Token", "")
             if request.url.path.startswith("/api/media/"):
                 provided = provided or request.query_params.get("token", "")
-            if require_access_code and (not provided or not secrets.compare_digest(provided, access_token)):
-                return JSONResponse({"detail": "请输入个人访问码"}, status_code=401)
-            # Same-origin API with token auth. Never enable permissive CORS for personal health data.
+            expected = access_token
+            if request.method == 'POST' and request.url.path == '/api/auth/session':
+                provided, expected = request.headers.get('X-Private-Entry', ''), entry_token
+            elif not provided:
+                provided, expected = request.cookies.get(SESSION_COOKIE, ''), entry_token
+            public_entry = request.method == 'GET' and request.url.path == '/api/auth/entry'
+            if require_access_code and not public_entry and (not provided or not secrets.compare_digest(
+                    provided.encode(), expected.encode())):
+                return JSONResponse({"detail": "请通过你的私密入口打开练记"}, status_code=401)
+            # Cookie 与兼容访问头共用来源约束，不为个人健康数据开放任意跨域。
             origin = request.headers.get("origin")
             if origin:
                 from urllib.parse import urlparse
@@ -197,10 +230,31 @@ def create_app(settings: Settings | None = None, *, run_workers=True, frontend_d
             response.headers["Cache-Control"] = "no-store"
         return response
 
+    @app.get('/api/auth/entry')
+    def private_entry():
+        """公开的无数据引导页；走 API 路径避开旧 PWA 缓存，凭据仅由浏览器片段提交。"""
+        return HTMLResponse(PRIVATE_ENTRY_PAGE)
+
+    @app.post('/api/auth/session')
+    def remember_device():
+        """私密链接通过统一鉴权后，用仅 HTTPS 发送的 HttpOnly Cookie 记住设备。"""
+        response = JSONResponse({'ok': True})
+        response.set_cookie(SESSION_COOKIE, entry_token, max_age=180 * 24 * 60 * 60,
+                            secure=True, httponly=True, samesite='strict', path='/')
+        return response
+
+    @app.delete('/api/auth/session')
+    def forget_device():
+        """退出仅清除此设备的登录 Cookie，保留训练历史和浏览器草稿。"""
+        response = JSONResponse({'ok': True})
+        response.delete_cookie(SESSION_COOKIE, path='/', secure=True, httponly=True, samesite='strict')
+        return response
+
     @app.get("/api/status")
     def status():
         """返回服务配置与预算状态。"""
-        return {"configured": settings.is_configured, "missing_config": settings.missing_config,
+        return {"workspace_id": sha256((access_token or '').encode()).hexdigest(),
+                "configured": settings.is_configured, "missing_config": settings.missing_config,
                 "chat_configured": not settings.chat_missing_config, "chat_missing_config": settings.chat_missing_config,
                 "chat_coach_backend": settings.chat_coach_backend,
                 "budget": db.budget_summary(), "models": {"vision": settings.vision_model, "asr": settings.asr_model,

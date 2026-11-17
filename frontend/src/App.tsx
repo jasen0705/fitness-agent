@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronRight, Dumbbell, KeyRound, LoaderCircle, Menu, SlidersHorizontal } from 'lucide-react';
-import { api, draftKey, enterWorkspace, post, selectWorkspace, setToken } from './api';
+import { api, draftKey, post, selectWorkspace } from './api';
 import ChatHome from './Conversation';
 import ProfilePage from './Profile';
 import SidebarNavigation from './SidebarNavigation';
@@ -36,18 +36,20 @@ export default function App() {
   const { tab, sessionId } = destination;
 
   async function check() {
-    // 检查本机服务与访问码状态。
+    // 直接使用私密入口建立的设备 Cookie，无须手工输入凭据。
     setError('');
-    try { setStatus(await api<Status>('/status')); await selectWorkspace(); setAuth('ready'); }
+    try {
+      const current=await api<Status>('/status');
+      setStatus(current);await selectWorkspace(current.workspace_id);setAuth('ready');
+    }
     catch (e) {
-      const message = e instanceof Error ? e.message : '连接失败';
-      if (message.includes('访问码')) setAuth('login');
+      if (e instanceof Error && 'status' in e && e.status === 401) setAuth('login');
       else { setAuth('offline'); setError('暂时连接不到练记服务，请检查网络或后端部署状态。'); }
     }
   }
   useEffect(() => {
     const login = () => { setAuth('login'); setStatus(null); };
-    window.addEventListener('auth-required', login); void check();
+    window.addEventListener('auth-required', login);void check();
     return () => window.removeEventListener('auth-required', login);
   }, []);
   useEffect(() => {
@@ -107,7 +109,7 @@ export default function App() {
 
   if (auth === 'loading') return <main className="launch-state"><Brand/><LoaderCircle className="spin" size={24}/><p>连接你的训练空间…</p></main>;
   if (auth === 'offline') return <main className="launch-state"><Brand/><ErrorBox error={error}/><button className="button primary" onClick={() => { setAuth('loading'); void check(); }}>重新连接</button></main>;
-  if (auth === 'login') return <Login onSuccess={enterWorkspace}/ >;
+  if (auth === 'login') return <PrivateEntry onRetry={()=>void check()}/>;
   return <div className="app-shell">
     <aside className="sidebar"><Brand/>
       <div className="sidebar-scroll"><SidebarNavigation {...navigationProps}/></div>
@@ -154,9 +156,7 @@ export default function App() {
 function Brand() {
   // 渲染练记品牌标识。
   return <div className="brand"><span className="brand-mark"><Dumbbell size={20} strokeWidth={2}/></span><span className="brand-name">练记</span></div>; }
-// 渲染练记品牌标识
-function Login({ onSuccess }: { onSuccess: (status: Status) => void }) {
-// 渲染访问码登录界面
-  const [value, setValue] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  return <main className="login-page"><section className="login-intro"><Brand/><div><p className="eyebrow">OBSERVABLE FITNESS AGENT</p><h1>让一次任务，<br/>有依据，可回查。</h1><p>基于已有资料与长期个人事实。<br/>追踪执行、来源、状态与验证。</p></div><span className="login-footnote">每条要点有出处，每次训练有记录。</span></section><section className="login-form-panel"><div className="login-form-wrap"><span className="login-key"><KeyRound size={24}/></span><h2>回到你的训练空间</h2><p>输入你的个人访问码。</p><form onSubmit={async e => { e.preventDefault(); if (busy) return; setBusy(true); setError(''); setToken(value.trim()); try { onSuccess(await api<Status>('/status')); } catch (err) { setError(err instanceof Error ? err.message : '登录失败'); } finally { setBusy(false); } }}><label><span>个人访问码</span><input type="password" value={value} onChange={e => setValue(e.target.value)} autoComplete="current-password" placeholder="粘贴你的访问码" autoFocus required/></label><ErrorBox error={error}/><button className="button primary" type="submit" disabled={busy || !value.trim()}>{busy ? <LoaderCircle size={17} className="spin"/> : <ArrowRight size={17}/>}进入练记</button></form><p className="login-help">这是你的私人训练空间，请使用部署时设置的访问码。</p></div></section></main>;
+function PrivateEntry({onRetry}:{onRetry:()=>void}) {
+  // 未授权设备只提示打开私密入口，不再要求用户输入或复制访问码。
+  return <main className="login-page"><section className="login-intro"><Brand/><div><p className="eyebrow">你的私人训练空间</p><h1>每次训练，<br/>都有迹可循。</h1><p>记录训练与饮食，<br/>让助手了解你的长期进步。</p></div></section><section className="login-form-panel"><div className="login-form-wrap"><span className="login-key"><KeyRound size={24}/></span><h2>请从你的私密入口打开</h2><p>首次打开私密链接后，这台设备会自动记住登录状态。</p><button className="button primary" onClick={onRetry}>重新连接</button></div></section></main>;
 }

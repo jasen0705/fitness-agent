@@ -4,17 +4,17 @@ const TOKEN_KEY = 'fitness-agent-access-token';
 const WORKSPACE_KEY = 'fitness-agent-workspace';
 const API_ORIGIN = typeof __LIANJI_API_ORIGIN__ === 'string' ? __LIANJI_API_ORIGIN__ : '';
 export function apiUrl(path:string) {
-  // 本机保留同源路径；云端前端直连 HTTPS 后端，上传与流式请求不经过 Vercel 函数。
+  // 免费云入口保留同源 API 转发；自有 HTTPS 后端可配置公开来源直连。
   return `${API_ORIGIN}/api${path}`;
 }
 export const token = () => sessionStorage.getItem(TOKEN_KEY) || '';
 // 从会话存储中读取访问令牌
 export const setToken = (value: string) => sessionStorage.setItem(TOKEN_KEY, value);
 // 将访问令牌写入会话存储
-export async function selectWorkspace() {
-  // 仅在访问码验证成功后切换草稿命名空间，不把访问码本身写入草稿键，也不删除旧草稿。
+export async function selectWorkspace(workspaceId?:string) {
+  // 已验证身份才切换草稿命名空间；Cookie 登录使用后端返回的非秘密身份摘要。
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token()));
-  const workspace = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  const workspace = workspaceId||Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
   if (sessionStorage.getItem(WORKSPACE_KEY) !== workspace) sessionStorage.removeItem('fitness-current-chat');
   sessionStorage.setItem(WORKSPACE_KEY, workspace);
 }
@@ -27,13 +27,19 @@ export async function enterWorkspace() {
   await selectWorkspace();
   window.location.reload();
 }
+export async function logout() {
+  // 服务端清除 HttpOnly Cookie 后退出当前页面，保留已经保存的记录及各身份草稿。
+  await api('/auth/session',{method:'DELETE'});
+  sessionStorage.removeItem(TOKEN_KEY);
+  window.location.reload();
+}
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 // 发送带鉴权的 API 请求并处理错误与响应
   const headers = new Headers(init.headers);
   if (token()) headers.set('X-Access-Token', token());
   if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json');
   const response = await fetch(apiUrl(path), { ...init, headers });
-  if (response.status === 401) { window.dispatchEvent(new Event('auth-required')); throw new Error('访问码不正确或已失效，请重新登录。'); }
+  if (response.status === 401) { window.dispatchEvent(new Event('auth-required')); throw Object.assign(new Error('请从你的私密入口重新打开练记。'),{status:401}); }
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     throw new Error(typeof body.detail === 'string' ? body.detail : body.detail ? JSON.stringify(body.detail) : `请求失败（${response.status}）`);
@@ -46,9 +52,9 @@ export const post = <T>(path: string, body: unknown = {}) => api<T>(path, { meth
 export const put = <T>(path: string, body: unknown) => api<T>(path, { method: 'PUT', body: JSON.stringify(body) });
 // 发送 PUT 请求
 export async function streamTurn(turnId:string,onTurn:(turn:ChatTurn)=>void,signal:AbortSignal):Promise<void> {
-  // 用带访问码的只读连接接收真实回答快照；支持分片 UTF-8、换行边界与页面离开取消。
+  // 用设备会话或兼容访问头接收只读回答快照；支持分片 UTF-8、换行边界与页面离开取消。
   const response=await fetch(apiUrl(`/chat/${encodeURIComponent(turnId)}/stream`),{headers:{'X-Access-Token':token()},signal});
-  if(response.status===401){window.dispatchEvent(new Event('auth-required'));throw new Error('访问码不正确或已失效，请重新登录。');}
+  if(response.status===401){window.dispatchEvent(new Event('auth-required'));throw Object.assign(new Error('请从你的私密入口重新打开练记。'),{status:401});}
   if(!response.ok||!response.body)throw new Error(`流式连接失败（${response.status}）`);
   const reader=response.body.getReader(),decoder=new TextDecoder();let buffer='';
   try{
