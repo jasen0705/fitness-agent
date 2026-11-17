@@ -6,10 +6,10 @@ import ts from 'typescript';
 
 // 执行实际组件事件，验证上传、报价、确认发送和上下文切换；无真实网络或收费。
 const require=createRequire(import.meta.url),states=[],refs=[],effects=[],calls=[];
-let cursor=0,refCursor=0,pending,error,postResult,uploadResult,historyData=[],context='one',failSend=false;
+let cursor=0,refCursor=0,pending,error,postResult,uploadResult,historyData=[],context='one',failSend=false,actionBusy=false;
 const react={useState:initial=>{const index=cursor++;if(!(index in states))states[index]=typeof initial==='function'?initial():initial;return[states[index],value=>{states[index]=typeof value==='function'?value(states[index]):value;}];},useRef:initial=>refs[refCursor++]||=( {current:initial}),useEffect:fn=>effects.push(fn)};
 const ui={Modal:()=>null,ErrorBox:()=>null,date:value=>value,id:(()=>{let index=0;return()=>`request-${++index}`;})(),
-  useResource:()=>({data:historyData,reload(){},setData(fn){historyData=fn(historyData);}}),useAction:()=>({busy:false,act:fn=>{pending=fn().catch(cause=>{error=cause;});return pending;}})};
+  useResource:()=>({data:historyData,reload(){},setData(fn){historyData=fn(historyData);}}),useAction:()=>({busy:actionBusy,act:fn=>{if(actionBusy)return Promise.resolve();actionBusy=true;pending=fn().catch(cause=>{error=cause;}).finally(()=>{actionBusy=false;});return pending;}})};
 const api={draftKey:key=>key,apiUrl:path=>'/api'+path,token:()=> 'test-only',api:async(path,options)=>{calls.push({path,...options});return typeof uploadResult==='function'?uploadResult():uploadResult;},post:async(path,body)=>{calls.push({path,body});if(failSend&&path==='/chat')throw new Error('synthetic disconnect');return typeof postResult==='function'?postResult(path,body):postResult;}};
 function load(file,mocks={}){
   // 只替换Hook和外部边界，保留正式的校验函数与事件处理代码。
@@ -37,8 +37,16 @@ const choose=(tree,file)=>{
   return {input,done:tree.find(node=>node.type==='input'&&node.props.type==='file').props.onChange({target:input,currentTarget:input})};
 };
 let tree=render();const source={id:'source-1',kind:'image',filename:'image.png',thread_id:'one'};
-uploadResult=source;const selection=choose(tree,new File(['synthetic'],'image.png',{type:'image/png'}));
+let finishUpload;uploadResult=()=>new Promise(resolve=>{finishUpload=resolve;});const selection=choose(tree,new File(['synthetic'],'image.png',{type:'image/png'}));
+tree=render();let typing=tree.find(node=>node.type==='textarea');
+assert.equal(typing.props.disabled,false);assert.equal(tree.find(node=>node.props?.['aria-label']==='发送').props.disabled,true);
+typing.props.onChange({target:{value:'上传时也能输入中文说明'}});tree=render();
+assert.equal(tree.find(node=>node.type==='textarea').props.value,'上传时也能输入中文说明');
+const duringUpload=calls.length;submit(tree);assert.equal(calls.length,duringUpload);
+finishUpload(source);
 assert.equal(selection.input.value,'synthetic');await selection.done;assert.equal(selection.input.value,'');
+tree=render();typing=tree.find(node=>node.type==='textarea');assert.equal(typing.props.value,'上传时也能输入中文说明');
+typing.props.onChange({target:{value:''}});uploadResult=source;
 assert.equal(calls[0].path,'/chat/attachments');assert.equal(calls[0].body.get('thread_id'),'one');assert.equal(calls.length,1);
 const multipart=new Request('http://localhost/api/chat/attachments',{method:'POST',body:calls[0].body});
 assert.match(multipart.headers.get('Content-Type'),/^multipart\/form-data; boundary=/);
@@ -101,6 +109,17 @@ assert.equal(new Set(multiRequest.attachments.map(value=>value.attachment_id)).s
 assert(!('attachment_id' in multiRequest));
 tree=render();assert.equal(tree.filter(node=>node.type===attachments.ChatAttachmentView).length,0);
 console.log('多图：批量选择、粘贴追加、十张上限、逐张移除及整轮发送通过。');
+
+// 上传失败也不清空在等待期间输入的文字，成功附件仍留在草稿中。
+historyData=[];tree=render();uploadResult=source;await choose(tree,new File(['x'],'kept.png')).done;
+let rejectUpload;uploadResult=()=>new Promise((_,reject)=>{rejectUpload=reject;});tree=render();
+const failed=choose(tree,new File(['x'],'failed.png'));tree=render();typing=tree.find(node=>node.type==='textarea');
+assert.equal(typing.props.disabled,false);typing.props.onChange({target:{value:'失败后仍保留的训练说明'}});
+rejectUpload(new Error('synthetic upload failure'));await failed.done;tree=render();
+assert.equal(tree.find(node=>node.type==='textarea').props.value,'失败后仍保留的训练说明');
+assert.equal(tree.filter(node=>node.type===attachments.ChatAttachmentView).length,1);
+assert.equal(failed.input.value,'');
+console.log('上传输入：上传中可编辑中文、发送被拦截、成功及失败均保留文字和已上传附件通过。');
 
 // 直接执行发送后的缩略图展开与复用事件，确保依据不占满消息区。
 states.length=0;cursor=0;effects.length=0;

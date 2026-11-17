@@ -210,7 +210,7 @@ export function Conversation({sessionId,threadId,onHistoryChange,onSheet,onSessi
   const confirmation:ConfirmationControl={busy:action.busy||confirmationBusy,begin:beginConfirmation,end:endConfirmation};
   useEffect(()=>{if(text)sessionStorage.setItem(draftKey(context),text);else sessionStorage.removeItem(draftKey(context));},[text,context]);
   function uploadAttachments(files:File[]):Promise<void> {
-    // 整批校验后逐张上传，保留已成功图片；旧主题的迟到响应不能占用新主题。
+    // 上传只锁定附件与发送，文字可继续编辑；保留成功图片，旧主题的迟到响应不回填。
     if(confirmationLock.current||running||attachmentQuote)return Promise.resolve();
     return action.act(async()=>{
       validateChatFiles(files,attachments);
@@ -235,7 +235,7 @@ export function Conversation({sessionId,threadId,onHistoryChange,onSheet,onSessi
   }
   function send(value:string,approved?:AttachmentQuote):Promise<void> {
     // 请求保存后立即呈现任务并订阅真实增量；旧主题请求不能清空新主题草稿或污染当前历史。
-    if(confirmationLock.current||running||(attachmentQuote&&!approved))return Promise.resolve();
+    if(confirmationLock.current||uploadingFile||running||(attachmentQuote&&!approved))return Promise.resolve();
     return action.act(async()=>{
       const scope={session_id:sessionId||null,thread_id:sessionId?null:threadId||'legacy'};
       if(attachments.length&&!approved){
@@ -293,7 +293,7 @@ export function Conversation({sessionId,threadId,onHistoryChange,onSheet,onSessi
       <label className="compose-input"><span className="sr-only">对训练助手说</span><textarea aria-label="对训练助手说" rows={2} maxLength={2000} value={text} onChange={e=>setText(e.target.value)} onPaste={pasteAttachment} onKeyDown={e=>{
         // Enter发送，Shift+Enter换行；输入法组合键仍由浏览器处理。
         if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();e.currentTarget.form?.requestSubmit();}
-      }} placeholder={sessionId?'这组 82.5 做了 6 个':'询问练记'} disabled={action.busy||confirmationBusy||running||!!attachmentQuote}/></label>
+      }} placeholder={sessionId?'这组 82.5 做了 6 个':'询问练记'} disabled={(action.busy&&!uploadingFile)||confirmationBusy||running||!!attachmentQuote}/></label>
       <div className="compose-toolbar"><button className="compose-add" type="button" aria-label="添加图片或语音" title="上传附件，也可直接粘贴图片" disabled={action.busy||confirmationBusy||running||!!attachmentQuote} onClick={()=>fileInput.current?.click()}><Plus size={25} strokeWidth={1.6}/></button>
       {!sessionId&&<span className="compose-hint">{attachments[0]?.kind==='audio'?'语音附件':attachments.length?`${attachments.length} / ${maxChatImages} 张图片`:'最多 10 张图片 / 语音'} · Enter 发送</span>}
       <button className="compose-send" aria-label="发送" title="发送 · Enter" disabled={action.busy||confirmationBusy||running||!!attachmentQuote||(!text.trim()&&!attachments.length)} type="submit"><ArrowUp size={24} strokeWidth={1.8}/></button></div></form>{action.feedback}
