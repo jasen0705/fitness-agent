@@ -1,0 +1,15 @@
+[Unit]
+Description=Lianji free development HTTPS gateway
+After=network-online.target lianji.service
+Wants=network-online.target lianji.service
+
+[Service]
+User=lianji
+Group=lianji
+# 凭据独立保存；关闭请求内容检查，网关只转发到本机后端。
+ExecStart=/usr/local/bin/ngrok http http://127.0.0.1:8080 --config=/etc/lianji-ngrok.yml --inspect=false --log=stdout --log-format=json --log-level=warn
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

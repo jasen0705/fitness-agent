@@ -1,0 +1,5 @@
+version: 3
+agent:
+  authtoken: "replace-with-your-existing-ngrok-authtoken"
+  web_addr: 127.0.0.1:4040
+  console_ui: false
