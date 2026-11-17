@@ -16,3 +16,12 @@
 
 .training-board .modal{color:var(--ink,#202b3b)}
 .training-board .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+/* 日型保持固定底色，当前日期用外框标识，不覆盖训练、休息和有氧的颜色。 */
+.tb-week-days>button[data-day-kind=training]{background:#183b70;border-color:#183b70;color:#fff}
+.tb-week-days>button[data-day-kind=training]>span:first-child,.tb-week-days>button[data-day-kind=training]>small{color:#dce7f7}
+.tb-week-days>button[data-day-kind=rest],.tb-week-days>button[data-day-kind=cardio]{background:#c8f3f2;border-color:#7ccfce;color:#155e63}
+.tb-week-days>button[data-day-kind=rest]>span:first-child,.tb-week-days>button[data-day-kind=rest]>small,.tb-week-days>button[data-day-kind=cardio]>span:first-child,.tb-week-days>button[data-day-kind=cardio]>small{color:#246e72}
+.tb-week-days .tb-day-kind{font-size:10px;font-weight:500;white-space:nowrap}
+.tb-week-days>button[aria-pressed=true]{outline:2px solid var(--tb-accent);outline-offset:2px;box-shadow:none}
+@media(max-width:600px){.tb-week-days .tb-day-kind{font-size:8px}}

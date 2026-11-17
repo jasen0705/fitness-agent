@@ -5,6 +5,14 @@ export interface BoardDay {date:string;summary:BoardFacts;exercises:BoardExercis
 export interface BoardMovement {key:string;exercise:string;variant:string|null;equipment:string|null;origin:string;weight_basis:string|null;points:Array<{weight_kg:number|null;recorded_sets:number}>}
 export interface BoardData {anchor:string;today:string;weeks:number;start_date:string;end_date:string;summary:BoardFacts;days:BoardDay[];buckets:Array<BoardFacts&{start_date:string}>;movements:BoardMovement[];schedule_has_more:boolean}
 
+export function boardDayKind(day:BoardDay):'training'|'rest'|'cardio'|'unknown' {
+  // 只按实际动作或明确安排上色；混合力量与有氧仍是训练日，空白不冒充休息。
+  const names=[...day.exercises.map(item=>item.exercise),...day.scheduled.map(item=>item.title)].map(name=>name.trim()).filter(Boolean);
+  const rest=/^(休息|休整|恢复日|rest\b)/i,cardio=/^(有氧|跑步|快走|步行|骑行|游泳|cardio\b)/i;
+  if(names.length&&names.every(name=>rest.test(name)||cardio.test(name)))return names.some(name=>cardio.test(name))?'cardio':'rest';
+  return day.summary.recorded_sets>0||names.length>0?'training':'unknown';
+}
+
 export function boardNumber(value:number|null) {
   // 缺失值不补零，保留原始的零重量和小数。
   return value===null?'未记录':new Intl.NumberFormat('zh-CN',{maximumFractionDigits:1}).format(value);

@@ -28,6 +28,15 @@ const react={useState:initial=>{const index=cursor++;if(!(index in states))state
 const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const range=analytics.analyticsRange('week',today);
 const facts={recorded_sets:0,training_days:0,volume_kg_reps:null,calculable_sets:0};
+const classify=(names=[],titles=[],recorded_sets=0)=>helper.boardDayKind({date:today,summary:{...facts,recorded_sets},exercises:names.map(exercise=>({exercise})),scheduled:titles.map(title=>({title}))});
+assert.equal(classify(),'unknown','没有记录不自动标成休息日');
+assert.equal(classify(['卧推'],[],4),'training');
+assert.equal(classify([],['背部训练']),'training');
+assert.equal(classify([],['休息日']),'rest');
+assert.equal(classify([],['有氧 30 分钟']),'cardio');
+assert.equal(classify(['跑步'],[],1),'cardio');
+assert.equal(classify(['卧推','跑步'],[],5),'training','力量混合有氧保持训练日');
+assert.equal(classify(['卧推'],['休息日'],4),'training','实际力量记录优先于休息标题');
 const data={anchor:today,today,weeks:6,...range,summary:facts,days:[{date:today,summary:facts,exercises:[],scheduled:[]}],buckets:[],movements:[]};
 const nutritionData={range,plans:[],summary:{target_days:0},days:[{date:today,target:null,calendar:null,recorded_meals:0}]};
 const board=load('TrainingBoard.tsx',{react,'./analytics':analytics,'./BoardNutrition':dietComponents,'./NutritionPlanner':{default:()=>null},'./training-board-data':helper,'./api':{api:path=>{calls.push(path);return Promise.resolve(data);}},'./ui':{ErrorBox:()=>null,Loading:()=>null,useResource:loader=>{void loader();return {data:calls.at(-1).startsWith('/nutrition?')?nutritionData:data,error:'',reload(){},setData(){}};}}});
