@@ -57,4 +57,6 @@ Vite 已升级至 6.4.6。`npm audit --omit=dev` 无已知问题；构建用 Wor
 - [Vercel Functions 限制](https://vercel.com/docs/functions/limitations)：执行生命周期和请求体限制；当前方案不把个人数据上传代理放进函数。
 - [Apple HealthKit 配置](https://developer.apple.com/documentation/healthkit/setting-up-healthkit)：原生能力边界。
 
-发布记录：私有仓库 https://github.com/jasen0705/lianji-pwa ，初次源代码提交 cd0f920；479 个文件的远端 Git blob/mode/type 与本地一致。Vercel 账户连接尚未完成，因此本轮未声称完成项目绑定或公网端到端验收。
+发布记录：私有仓库 https://github.com/jasen0705/lianji-pwa ，初次源代码提交 cd0f920；479 个文件的远端 Git blob/mode/type 与本地一致。2026-11-17 已连接 Vercel Hobby 项目 `jensiaos-projects/lianji-pwa`，GitHub 来源为 `jasen0705/lianji-pwa` 的 `main`，根目录 `frontend`，Vite / npm ci / npm run build / dist。
+
+2026-11-17 生产前端：https://lianji-pwa.vercel.app 。首次 Git 部署 `dpl_C7iGWEJneq45AUVdGZbgdqSBuGKz` 为 READY，构建提交 9c281db。首页、manifest、SW 与 180/192/512 图标均返回 200；standalone 与更新缓存头正确。云后端尚未创建，未设置 VITE_API_ORIGIN，因此 `/api/status` 为 404，聊天、识别和数据保存尚不可用；这不是完整 Agent 上线验收。没有购买付费后端资源，个人记录未迁移。

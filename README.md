@@ -2,6 +2,10 @@
 
 个人自用的 iPhone 主屏幕健身助手，采用 A 版训练与饮食一体看板。前端可连接 Vercel，后端使用独立 Python 容器和持久磁盘。
 
+## 当前部署状态
+
+前端已部署：https://lianji-pwa.vercel.app ，GitHub `main` 已关联 Vercel 的 `lianji-pwa` 项目。PWA 安装文件已验证。**云后端尚未部署，当前不能进行聊天、图片识别或保存记录**；后端资源和数据迁移另行确认。
+
 ## 部署结论
 
 - **可行**：GitHub 保存源代码，Vercel 托管 PWA，独立云后端处理 Agent、图片识别和记录。电脑关机不影响已部署的云服务。
