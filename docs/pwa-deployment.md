@@ -40,6 +40,14 @@ PWA 能使用网页已有的图片上传与聊天能力。离线时只保证已�
 
 本机数据迁移不在本轮自动执行。迁移时先停止写入，保留完整可恢复备份；把现有数据目录中的数据库、附件与检查点一起迁移，检查旧路径的兼容性及记录数量，再切换手机入口。不得上传个人库或备份到 GitHub，也不得只拷一个正在写入的 SQLite 主文件而漏掉 WAL。
 
+### Ubuntu 云主机直接部署
+
+Ubuntu 24.04 也可以直接使用系统 Python 与 systemd，不依赖 Docker 镜像拉取。将源码放在 `/opt/lianji/app`，将真实云配置单独放在 `/etc/lianji/cloud.env`，其中 `FITNESS_DATA_DIR=/var/lib/lianji`，配置不得放入 Git 或源码归档。以 root 执行 `bash /opt/lianji/app/deploy/install-ubuntu.sh`：安装 Python 虚拟环境、FFmpeg，注册 `lianji.service` 并启用开机启动和退出恢复。
+
+服务使用专用 `lianji` 用户，数据保存在 `/var/lib/lianji`，仅监听 `127.0.0.1:8080`。正式接入前配置反向代理、HTTPS、精确前端来源和 Vercel 的 `VITE_API_ORIGIN`；中国内地服务器按要求完成备案再开放网站访问。没有正式域名时可以经 SSH 隧道做内部验收，不将 HTTP 地址或自签名证书接到正式 PWA。
+
+运行状态用 `systemctl status lianji.service` 检查，日志用 `journalctl -u lianji.service` 查看。重启服务不会清空数据目录。此安装方式的运行验收需在实际 Ubuntu 主机上执行，不能用脚本语法检查替代。
+
 ## 验证与边界
 
 本轮本机：后端云入口、CORS、鉴权及相关回归 34 项通过；前端完整测试和 PWA 构建通过。无头 Chromium 验证 manifest、图标、离线界面、无 API 缓存及手动更新不自动刷新输入。浏览器断网模拟下 navigator.onLine 仍为 true，因此离线验收依据为网络禁用后的缓存启动和真实连接失败界面，不据此声称实测了 iOS 离线事件。

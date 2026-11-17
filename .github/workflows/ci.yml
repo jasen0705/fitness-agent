@@ -42,3 +42,24 @@ jobs:
           python scripts/smoke_cloud_container.py --expect-saved
       - if: failure()
         run: docker logs lianji-smoke
+  ubuntu-host:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          bash -n deploy/install-ubuntu.sh
+          sudo install -d /opt/lianji/app /etc/lianji
+          sudo cp -a backend skills third_party deploy /opt/lianji/app/
+          printf '%s\n' \
+            'FITNESS_DATA_DIR=/var/lib/lianji' \
+            'FITNESS_ACCESS_TOKEN=synthetic-ci-access-token-only-32' \
+            'FITNESS_ALLOWED_ORIGINS=["https://lianji.example"]' \
+            | sudo tee /etc/lianji/cloud.env >/dev/null
+          sudo bash /opt/lianji/app/deploy/install-ubuntu.sh
+          sudo systemd-analyze verify /etc/systemd/system/lianji.service
+          sudo systemctl is-enabled lianji.service
+          python3 scripts/smoke_cloud_container.py
+          sudo systemctl restart lianji.service
+          python3 scripts/smoke_cloud_container.py --expect-saved
+      - if: failure()
+        run: sudo journalctl -u lianji.service --no-pager -n 60

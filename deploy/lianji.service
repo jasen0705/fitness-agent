@@ -1,0 +1,21 @@
+[Unit]
+Description=Lianji personal fitness API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=lianji
+Group=lianji
+WorkingDirectory=/opt/lianji/app
+EnvironmentFile=/etc/lianji/cloud.env
+Environment=PYTHONUNBUFFERED=1
+StateDirectory=lianji
+StateDirectoryMode=0700
+# Only the HTTPS reverse proxy or an SSH tunnel reaches the application.
+ExecStart=/opt/lianji/venv/bin/python -m uvicorn fitness_agent.cloud:create_cloud_app --factory --host 127.0.0.1 --port 8080 --workers 1 --no-access-log
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target
