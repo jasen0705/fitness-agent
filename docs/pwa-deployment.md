@@ -2,6 +2,8 @@
 
 2026-11-16。采用用户选定的 A 清爽总览，目标是电脑关机后仍能在 iPhone 使用。
 
+2026-11-17 当前状态：Python 后端已部署至用户购买的华为云上海 Ubuntu 24.04.4 主机，使用 systemd 与持久数据目录；真实主机验收通过。由于尚无自有域名，ICP备案、HTTPS 与 Vercel 前端连接仍未完成，手机尚不能独立使用完整服务，个人历史也未迁移。
+
 ## 可行方案
 
 ```mermaid
@@ -17,7 +19,7 @@ PWA 安装不需要 Mac、App Store 上架或开发者年费。通过 Safari 分
 
 Vercel 适合托管 React 静态前端。现有后端依赖 SQLite WAL、附件文件、进程内后台任务和 LangGraph SQLite 检查点，不能原样当作无持久磁盘的按请求函数运行。Vercel 支持 FastAPI 不等于现有持久化与后台执行自动兼容；如以后坚持后端也放 Vercel，需要迁移数据库、对象存储和持久任务，属于另一项改造。
 
-个人自用先保留后端设计：一个 Python 容器实例 + 持久磁盘 + HTTPS。可选择云主机或有持久磁盘的容器服务；在确定供应商、地域、磁盘与备份费用后才创建付费资源。Vercel 前端额度和模型费用分别计算，不承诺所有环节永久免费。
+个人自用先保留后端设计：一个 Python 后端实例 + 持久磁盘 + HTTPS，可使用容器或下文的 Ubuntu systemd 方式。在确定供应商、地域、磁盘与备份费用后才创建付费资源。Vercel 前端额度和模型费用分别计算，不承诺所有环节永久免费。
 
 PWA 能使用网页已有的图片上传与聊天能力。离线时只保证已缓存的应用界面可以启动，对话、识别和数据保存需要联网。不会在本地排队重放写请求，也不缓存 API、个人附件或健康记录。HealthKit、原生健康后台同步不因 PWA 安装而获得，仍需已有 iOS 工程或快捷指令配合。通知也未在本轮接入。
 
@@ -48,6 +50,12 @@ Ubuntu 24.04 也可以直接使用系统 Python 与 systemd，不依赖 Docker �
 
 运行状态用 `systemctl status lianji.service` 检查，日志用 `journalctl -u lianji.service` 查看。重启服务不会清空数据目录。此安装方式的运行验收需在实际 Ubuntu 主机上执行，不能用脚本语法检查替代。
 
+本次华为云主机从 `files.pythonhosted.org` 下载超时，安装进程使用 `PIP_INDEX_URL=https://repo.huaweicloud.com/repository/pypi/simple` 与 `PIP_DEFAULT_TIMEOUT=60` 后成功，没有修改全局 pip 配置或模型服务地址。安装日志在 `/var/log/lianji-install.log`。
+
+实际部署代码版本 `468bda3e2bd6a6d9dd8cbe69df0fc0b12875f11a`，记录在服务器 `/opt/lianji/RELEASE`。正式服务的健康、未登录拒绝、配置完整性、精确 Vercel 来源和重启恢复均已检查；`lianji.service` 为 enabled/active，配置 `Restart=on-failure`，运行用户为 `lianji`。没有执行整台服务器重启测试。
+
+720×4096 合成长截图上传、合成资料写入及重启保留在同机独立临时服务上通过，数据位于 `/var/lib/lianji-acceptance-20261117`，测试服务已停止。正式数据目录未写入这些合成记录；未调用付费模型，不据此声称真实对话质量或 iPhone 端到端验收已经完成。首次登录使用的本机临时密码文件已删除，后续运维使用独立 SSH 部署密钥，实际凭据均不进入仓库。
+
 ## 验证与边界
 
 本轮本机：后端云入口、CORS、鉴权及相关回归 34 项通过；前端完整测试和 PWA 构建通过。无头 Chromium 验证 manifest、图标、离线界面、无 API 缓存及手动更新不自动刷新输入。浏览器断网模拟下 navigator.onLine 仍为 true，因此离线验收依据为网络禁用后的缓存启动和真实连接失败界面，不据此声称实测了 iOS 离线事件。
@@ -67,4 +75,6 @@ Vite 已升级至 6.4.6。`npm audit --omit=dev` 无已知问题；构建用 Wor
 
 发布记录：私有仓库 https://github.com/jasen0705/lianji-pwa ，初次源代码提交 cd0f920；479 个文件的远端 Git blob/mode/type 与本地一致。2026-11-17 已连接 Vercel Hobby 项目 `jensiaos-projects/lianji-pwa`，GitHub 来源为 `jasen0705/lianji-pwa` 的 `main`，根目录 `frontend`，Vite / npm ci / npm run build / dist。
 
-2026-11-17 生产前端：https://lianji-pwa.vercel.app 。首次 Git 部署 `dpl_C7iGWEJneq45AUVdGZbgdqSBuGKz` 为 READY，构建提交 9c281db。首页、manifest、SW 与 180/192/512 图标均返回 200；standalone 与更新缓存头正确。云后端尚未创建，未设置 VITE_API_ORIGIN，因此 `/api/status` 为 404，聊天、识别和数据保存尚不可用；这不是完整 Agent 上线验收。没有购买付费后端资源，个人记录未迁移。
+2026-11-17 生产前端：https://lianji-pwa.vercel.app 。首次 Git 部署 `dpl_C7iGWEJneq45AUVdGZbgdqSBuGKz` 为 READY，构建提交 9c281db。首页、manifest、SW 与 180/192/512 图标均返回 200；standalone 与更新缓存头正确。首次前端发布时云后端尚未创建；此后后端已部署，当前等待域名、备案和 HTTPS，仍未设置 VITE_API_ORIGIN，因此前端 `/api/status` 为 404，聊天、识别和数据保存尚不可用。用户自行购买了本次服务器，本轮没有额外创建付费资源，个人记录未迁移。
+
+[本次完整 CI](https://github.com/jasen0705/lianji-pwa/actions/runs/44016401202) 的前端、后端、Docker 与 Ubuntu 24.04 原生安装四项任务均通过；以上实际主机结果另外验证了用户购买的服务器，二者不替代公网或真机验收。
