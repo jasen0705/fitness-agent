@@ -46,13 +46,15 @@ def main():
 
 
 def check_image_upload():
-    """上传标准库生成的纯色 PNG，只验收解码与存储，不识别图片或调用模型。"""
+    """上传标准库生成的 720×4096 合成长截图，检查小内存下的解码与存储，不调用模型。"""
     def chunk(kind, data):
         """生成带 CRC 的 PNG 数据块。"""
         return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
 
-    image = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>2I5B', 64, 64, 8, 2, 0, 0, 0))
-             + chunk(b'IDAT', zlib.compress((b'\x00' + b'\x20\x80\x40' * 64) * 64)) + chunk(b'IEND', b''))
+    width, height = 720, 4096
+    image = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>2I5B', width, height, 8, 2, 0, 0, 0))
+             + chunk(b'IDAT', zlib.compress((b'\x00' + b'\x20\x80\x40' * width) * height))
+             + chunk(b'IEND', b''))
     boundary = 'lianji-ci-boundary'
     body = (f'--{boundary}\r\nContent-Disposition: form-data; name="request_id"\r\n\r\nci-synthetic-image-1\r\n'
             f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="synthetic.png"\r\n'

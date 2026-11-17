@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -t lianji-smoke .
       - run: |
-          docker run -d --name lianji-smoke -p 127.0.0.1:8080:8080 \
+          docker run -d --name lianji-smoke --memory=512m --cpus=1 -p 127.0.0.1:8080:8080 \
             -e FITNESS_ACCESS_TOKEN=synthetic-ci-access-token-only-32 \
             -e 'FITNESS_ALLOWED_ORIGINS=["https://lianji.example"]' \
             -v lianji-smoke-data:/data lianji-smoke
