@@ -34,7 +34,8 @@ def exclusion_reason(item):
 def record_data_fallback(cards, attachment, *, request=None):
     """失败时保留记录作为依据，不让已查询的数据类型覆盖本轮用户目的。"""
     has_records = any(card.get('performances') for card in cards)
-    items = ((attachment or {}).get('observation', {}).get('training') or {}).get('items', [])
+    images = (attachment or {}).get('attachments') or [attachment or {}]
+    items = [item for image in images for item in (image.get('observation', {}).get('training') or {}).get('items', [])]
     purpose = None
     if request and (has_records or items):
         question = table_cell(' '.join(request.split())[:180])
@@ -63,7 +64,7 @@ def record_data_fallback(cards, attachment, *, request=None):
 
 
 def record_training_attachment(db, settings, body, source_quote, turn_id=None):
-    """主Agent理解本轮记账意图后调用；后端绑定用户原话和冻结来源，校验实际组并幂等保存。"""
+    """主Agent授权同轮图片记账；逐图沿用来源去重，保留部分成功回执供失败恢复。"""
     if source_quote != body.text:
         raise ValueError('记账依据必须是本轮完整用户原话，不能引用图片、旧问题或助手文字')
     from .chat_attachments import attachment_evidence, read_saved_attachment, scoped_source
@@ -75,14 +76,47 @@ def record_training_attachment(db, settings, body, source_quote, turn_id=None):
         source = scoped_source(db, evidence['id'], body.session_id, body.thread_id)
     else:
         raise ValueError('请先选择本对话中要记录的训练截图')
+    snapshots = evidence.get('attachments') or [evidence]
+    turn = db.get('chat_turns', body.request_id)
+    if len(snapshots) == 1 and turn.get('attachment_record_result'):
+        return turn['attachment_record_result']
+    receipts = turn.get('attachment_record_results', {})
+    for snapshot in snapshots:
+        source = scoped_source(db, snapshot['id'], body.session_id, body.thread_id)
+        if source['id'] not in receipts:
+            receipts[source['id']] = record_one_training_attachment(db, settings, body, source, snapshot)
+        if len(snapshots) == 1:
+            result = receipts[source['id']]
+        else:
+            values = [receipts[value['id']] for value in snapshots if value['id'] in receipts]
+            result = {key: sum(value.get(key, 0) for value in values)
+                      for key in ('imported_sets', 'skipped_sets', 'excluded_items')}
+            for key in ('record_ids', 'saved_sets', 'excluded_details', 'missing_fields', 'date_conflicts'):
+                result[key] = [item for value in values for item in value.get(key, [])]
+            result['record_ids'] = list(dict.fromkeys(result['record_ids']))
+            result['write_status'] = 'saved' if result['record_ids'] else 'needs_confirmation' if result['missing_fields'] else 'not_saved'
+            from .chat_record_receipts import receipt_content
+
+            records = [db.get('external_sets', identity) for identity in result['record_ids']]
+            result['saved_sets'] = [{key: row[key] for key in ('date', 'exercise', 'weight', 'unit', 'reps')}
+                                    for row in records]
+            result['card'] = {'type': 'answer', 'text': receipt_content(result, records, result['excluded_details'])['text']}
+            if result['date_conflicts']:
+                result['card']['text'] += '\n\n另有截图日期与“今天”不一致：' + '、'.join(sorted(set(result['date_conflicts']))) + '。这些图片要按截图日期还是今天记录？'
+        db.update('chat_turns', body.request_id, attachment_record_results=receipts, attachment_record_result=result)
+    return result
+
+
+def record_one_training_attachment(db, settings, body, source, evidence):
+    """单张截图按既有规则写入，来源行号始终属于原图，不因同轮其他图片改变。"""
     if source['kind'] != 'image':
         raise ValueError('此工具只保存训练截图中的实际组')
-    existing = db.get('chat_turns', body.request_id).get('attachment_record_result')
-    if existing:
-        return existing
     training = evidence['observation'].get('training')
     if training is None:
-        raise ValueError('这张图还没有可用的逐组训练识别，请先补充带动作、实际次数和日期的记录')
+        return {'write_status': 'not_saved', 'imported_sets': 0, 'skipped_sets': 0, 'record_ids': [],
+                'saved_sets': [], 'excluded_items': 1,
+                'excluded_details': [{'reason': '图片没有可记录的训练组', 'observed_text': source['filename']}],
+                'missing_fields': [], 'card': {'type': 'answer', 'text': '这张图片没有可记录的训练组。'}}
     observation = ScreenshotObservation.model_validate(training)
     dates = sorted({item.date for item in observation.items if item.status == 'completed' and item.date})
     if re.search(r'今天|今日', body.text) and any(day != shanghai_today().isoformat() for day in dates):
@@ -90,7 +124,6 @@ def record_training_attachment(db, settings, body, source_quote, turn_id=None):
         result = {
             'write_status': 'needs_confirmation', 'imported_sets': 0, 'skipped_sets': 0,
             'record_ids': [], 'saved_sets': [], 'missing_fields': ['训练日期'], 'date_conflicts': dates, 'card': card}
-        db.update('chat_turns', body.request_id, attachment_record_result=result)
         return result
     rows, excluded = [], []
     for index, item in enumerate(observation.items, 1):
@@ -135,7 +168,6 @@ def record_training_attachment(db, settings, body, source_quote, turn_id=None):
     from .chat_record_receipts import receipt_content
 
     result['card'] = {'type': 'answer', 'text': receipt_content(result, records, excluded)['text']}
-    db.update('chat_turns', body.request_id, attachment_record_result=result)
     return result
 
 

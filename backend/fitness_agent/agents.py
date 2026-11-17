@@ -255,7 +255,10 @@ class FitnessAgent:
                 'decision': {key: decision.get(key) for key in ('provider', 'model', 'status', 'cache_hit', 'preloaded_tools')}})
             self.step('coordinator', 'decision_route', f"{decision['provider']}意图判断完成，保留原工具权限" if decision['status'] != 'unavailable' else '决策服务不可用，继续由主Agent理解')
         observations = [{"role": "user", "content": json.dumps({"current_state": self.current_state}, ensure_ascii=False)}] if self.current_state else []
-        feedback = load_guidance('training_feedback') if self.coach_backend != 'gymcoach' and (self.current_state.get('attachment', {}).get('observation', {}).get('training') is not None) else ''
+        attachment = self.current_state.get('attachment', {})
+        has_training = any(value.get('observation', {}).get('training') is not None
+                           for value in attachment.get('attachments') or [attachment])
+        feedback = load_guidance('training_feedback') if self.coach_backend != 'gymcoach' and has_training else ''
         guidance = role_guidance('coordinator')
         if self.coach_backend == 'gymcoach':
             from .gymcoach import coach_guidance

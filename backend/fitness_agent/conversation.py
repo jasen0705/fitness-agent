@@ -12,7 +12,16 @@ from pydantic import Field, model_validator
 
 from .agent_runtime import RUNTIME_VERSION
 from .agents import FitnessAgent
-from .chat_attachments import observe_attachment, public_attachment, register_attachments, validate_send
+from .chat_attachments import (
+    MAX_CHAT_IMAGES,
+    AttachmentReference,
+    attachment_messages,
+    observe_attachment,
+    perception_quote,
+    public_attachment,
+    register_attachments,
+    validate_send,
+)
 from .chat_provider import ChatProvider
 from .chat_threads import context_key, fallback_title, finish_title, register_threads, validate_thread
 from .db import now
@@ -30,12 +39,20 @@ class Message(StrictModel):
     thread_id: str | None = Field(default=None, min_length=1, max_length=128)
     attachment_id: str | None = Field(default=None, min_length=1, max_length=128)
     attachment_quote_id: str | None = Field(default=None, min_length=1, max_length=128)
+    attachments: list[AttachmentReference] = Field(default_factory=list, max_length=MAX_CHAT_IMAGES)
 
     @model_validator(mode="after")
     def separate_contexts(self):
         """普通对话主题与训练会话不能混用，防止跨上下文读取或记组。"""
         if self.session_id and self.thread_id:
             raise ValueError("训练会话和普通对话不能同时指定")
+        if self.attachments:
+            if self.attachment_id or self.attachment_quote_id:
+                raise ValueError('单附件字段与多图引用不能混用')
+            if len({ref.attachment_id for ref in self.attachments}) != len(self.attachments):
+                raise ValueError('同一附件不能重复发送')
+            self.attachment_id = self.attachments[0].attachment_id
+            self.attachment_quote_id = self.attachments[0].attachment_quote_id
         if bool(self.attachment_id) != bool(self.attachment_quote_id):
             raise ValueError('附件须先获取报价并明确确认发送')
         return self
@@ -211,7 +228,7 @@ def refresh_card(db, card):
 def public_turn(db, turn):
     """历史、重试和流式接口共用公开字段白名单，内部消息及推理不会进入浏览器。"""
     fields = {"id", "text", "session_id", "thread_id", "status", "steps", "card", "created_at", "error", "stream_text",
-              "model_attempts", "model_attempts_version", "model_attempts_complete", "attachment"}
+              "model_attempts", "model_attempts_version", "model_attempts_complete", "attachment", "attachments"}
     from .engineering import public_attempts, public_card
 
     result = deepcopy({key: value for key, value in turn.items() if key in fields})
@@ -225,7 +242,8 @@ def public_turn(db, turn):
     card = result.get('card') or {}
     if (card.get('quality') or {}).get('status') in {'unverified', 'blocked'}:
         card['response_incomplete'] = True
-        card['text'] = record_data_fallback(card.get('cards', []), result.get('attachment'), request=turn.get('text')) or card.get('text', '')
+        evidence = {'attachments': result['attachments']} if result.get('attachments') else result.get('attachment')
+        card['text'] = record_data_fallback(card.get('cards', []), evidence, request=turn.get('text')) or card.get('text', '')
     result['card'] = with_record_receipt(result.get('card'), turn.get('attachment_record_result'), db, turn)
     return result
 
@@ -341,7 +359,8 @@ def register_conversation(app, db, settings):
             existing = db.read(conn, "chat_turns", body.request_id)
             if existing:
                 if (existing["text"] != body.text or context_key(existing.get("session_id"), existing.get("thread_id")) != context_key(body.session_id, body.thread_id)
-                        or existing.get('attachment_id') != body.attachment_id or existing.get('attachment_quote_id') != body.attachment_quote_id):
+                        or existing.get('attachment_id') != body.attachment_id or existing.get('attachment_quote_id') != body.attachment_quote_id
+                        or existing.get('attachment_refs', []) != [ref.model_dump() for ref in body.attachments]):
                     raise HTTPException(409, "对话请求编号已被使用")
                 return public_turn(db, existing)
             if any(t.get("status") == "running" and context_key(t.get("session_id"), t.get("thread_id")) == context_key(body.session_id, body.thread_id) for t in db.list("chat_turns")):
@@ -350,9 +369,18 @@ def register_conversation(app, db, settings):
                     "status": "running", "steps": [], "stream_text": "", "card": None, "created_at": now(),
                     "runtime_version": RUNTIME_VERSION, "execution_mode": getattr(app.state, 'execution_mode', 'real_execution')}
             if body.attachment_id:
-                source, quote = validate_send(db, settings, body, offline=getattr(app.state, 'execution_mode', '') == 'scripted_offline')
-                db.write(conn, 'chat_attachment_quotes', quote['id'], {**quote, 'turn_id': body.request_id})
-                turn.update(attachment_id=source['id'], attachment_quote_id=quote['id'], attachment=public_attachment(source))
+                sources = [validate_send(db, settings, message, offline=getattr(app.state, 'execution_mode', '') == 'scripted_offline')
+                           for message in attachment_messages(body)]
+                if len(sources) > 1 and any(source['kind'] != 'image' for source, _ in sources):
+                    raise HTTPException(422, '多附件消息只支持图片；语音请单独发送')
+                if sum(perception_quote(settings, source)['upper_estimate_cny'] for source, _ in sources) > db.budget_summary()['remaining']:
+                    raise HTTPException(409, '剩余预算不足以识别全部图片，未发送附件')
+                for source, quote in sources:
+                    db.write(conn, 'chat_attachment_quotes', quote['id'], {**quote, 'turn_id': body.request_id})
+                source, quote = sources[0]
+                turn.update(attachment_id=source['id'], attachment_quote_id=quote['id'], attachment=public_attachment(source),
+                            attachments=[public_attachment(value) for value, _ in sources],
+                            attachment_refs=[ref.model_dump() for ref in body.attachments])
             db.write(conn, "chat_turns", body.request_id, turn)
             if body.thread_id:
                 thread = db.read(conn, "chat_threads", body.thread_id)
@@ -383,9 +411,10 @@ def register_conversation(app, db, settings):
                 raise HTTPException(409, "该主题已有后续消息，请发送新问题以使用最新上下文")
             turn.update(status="running", error=None, stream_text="")
             db.write(conn, "chat_turns", turn_id, turn)
+        references = {'attachments': turn['attachment_refs']} if turn.get('attachment_refs') else {
+            'attachment_id': turn.get('attachment_id'), 'attachment_quote_id': turn.get('attachment_quote_id')}
         tasks.add_task(respond, Message(text=turn["text"], request_id=turn_id,
-                                       session_id=turn.get("session_id"), thread_id=turn.get("thread_id"),
-                                       attachment_id=turn.get('attachment_id'), attachment_quote_id=turn.get('attachment_quote_id')))
+                                       session_id=turn.get("session_id"), thread_id=turn.get("thread_id"), **references))
         return public_turn(db, turn)
 
     @app.post("/api/sessions/{session_id}/proposals")

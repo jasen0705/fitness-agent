@@ -669,3 +669,128 @@ def test_upload_idempotence_auth_and_offline_quote(setup):
     client.headers.clear()
     assert client.get(f"/api/chat/attachments/{source['id']}/media?thread_id=legacy").status_code == 401
     assert calls == []
+
+
+def multi_message(client, sources, *, request='multi-message-001', text='请解释这些图片'):
+    """每张图使用正式报价，只把已授权引用放入同一轮消息。"""
+    messages = [approved(client, source, text=text) for source in sources]
+    return {'text': text, 'request_id': request, 'thread_id': 'legacy',
+            'attachments': [{key: value[key] for key in ('attachment_id', 'attachment_quote_id')} for value in messages]}
+
+
+def test_ten_images_reach_one_agent_turn_and_reject_eleventh(setup):
+    """上限在真实接口生效，十份观察一起到达 Agent，幂等重发不再次识图。"""
+    app, client, calls, providers, _, _ = setup
+    sources = [upload(client, request=f'multi-upload-{index:03}').json() for index in range(11)]
+    body = multi_message(client, sources)
+    assert client.post('/api/chat', json=body).status_code == 422
+    assert not calls and not providers and not app.state.db.list('chat_turns')
+    body = multi_message(client, sources[:10])
+    response = client.post('/api/chat', json=body)
+    assert response.status_code == 200
+    turn = app.state.db.get('chat_turns', body['request_id'])
+    assert turn['status'] == 'completed', turn.get('error')
+    assert len(calls) == 10 and len(providers) == 1
+    assert len(response.json()['attachments']) == 10
+    packet = next(json.loads(row['content'])['current_state']['attachment'] for row in providers[0].seen[0][0]
+                  if row['role'] == 'user' and 'current_state' in row['content'])
+    assert [value['id'] for value in packet['attachments']] == [source['id'] for source in sources[:10]]
+    assert client.post('/api/chat', json=body).status_code == 200 and len(calls) == 10
+    changed = deepcopy(body)
+    changed['attachments'][1], changed['attachments'][2] = changed['attachments'][2], changed['attachments'][1]
+    assert client.post('/api/chat', json=changed).status_code == 409
+    assert not app.state.db.list('external_sets')
+
+
+def test_multi_image_recording_keeps_per_image_identity_and_deduplicates(setup, monkeypatch):
+    """先单图保存再批量保存，同一原图不因批次改变来源编号或重复记组。"""
+    app, client, calls, _, perception, _ = setup
+    original = perception.json_completion
+
+    def reading(self, *args, **kwargs):
+        """收费边界返回两份不同的合成训练，不评价真实图片识别能力。"""
+        original(self, *args, **kwargs)
+        result = training_reading()
+        if len(calls) == 2:
+            for item in result['training']['items']:
+                item['exercise'] = '划船'
+        return result
+
+    monkeypatch.setattr(perception, 'json_completion', reading)
+    perception.record = True
+    sources = [upload(client, request=f'record-multi-{index:03}', content=png() + bytes([index])).json() for index in range(2)]
+    single = approved(client, sources[0], request='single-before-multi', text='记录一下')
+    client.post('/api/chat', json=single)
+    assert len(app.state.db.list('external_sets')) == 4
+    body = multi_message(client, sources, text='记录一下')
+    client.post('/api/chat', json=body)
+    turn = app.state.db.get('chat_turns', body['request_id'])
+    assert turn['status'] == 'completed', turn.get('error')
+    receipt = turn['attachment_record_result']
+    assert (receipt['imported_sets'], receipt['skipped_sets']) == (4, 4)
+    assert len(receipt['record_ids']) == 8 and len(app.state.db.list('external_sets')) == 8
+    assert len(calls) == 2
+    assert '卧推' in receipt['card']['text'] and '划船' in receipt['card']['text']
+    repeat = multi_message(client, sources, request='record-multi-again', text='记录一下')
+    client.post('/api/chat', json=repeat)
+    assert len(app.state.db.list('external_sets')) == 8 and len(calls) == 2
+
+
+@pytest.mark.parametrize('mutation', ['foreign', 'expired', 'changed', 'budget', 'duplicate', 'audio'])
+def test_multi_image_validation_is_atomic_before_any_model_call(setup, mutation):
+    """任何一张的权限、报价、内容或总预算失败，整轮都不能开始识别或消费报价。"""
+    app, client, calls, _, _, settings = setup
+    sources = [upload(client, request=f'atomic-multi-{index:03}').json() for index in range(2)]
+    if mutation == 'audio':
+        sources[1] = upload(client, filename='voice.wav', content=audio(), request='atomic-multi-voice').json()
+    body = multi_message(client, sources)
+    last = body['attachments'][1]
+    if mutation == 'foreign':
+        app.state.db.update('chat_attachments', sources[1]['id'], thread_id='another-thread')
+    elif mutation == 'expired':
+        app.state.db.update('chat_attachment_quotes', last['attachment_quote_id'], expires_at=0)
+    elif mutation == 'changed':
+        media_path(settings, app.state.db.get('chat_attachments', sources[1]['id'])).write_bytes(b'changed')
+    elif mutation == 'budget':
+        from fitness_agent.chat_attachments import perception_quote
+
+        amount = perception_quote(settings, app.state.db.get('chat_attachments', sources[0]['id']))['upper_estimate_cny']
+        app.state.db.monthly_budget = amount * 1.5
+    elif mutation == 'duplicate':
+        body['attachments'][1] = body['attachments'][0]
+    assert client.post('/api/chat', json=body).status_code in (404, 409, 422)
+    assert not calls and not app.state.db.list('chat_turns')
+    assert all(not row.get('turn_id') for row in app.state.db.list('chat_attachment_quotes'))
+
+
+def test_multi_image_retry_preserves_successful_recognition_and_checks_all_sources(setup, monkeypatch):
+    """第二张识别失败后保留第一张快照，恢复不重做第一张；历史读取校验每张媒体。"""
+    app, client, calls, _, perception, settings = setup
+    original = perception.json_completion
+
+    def fail_second(self, *args, **kwargs):
+        """仅第二次外部识别模拟失败。"""
+        result = original(self, *args, **kwargs)
+        if len(calls) == 2:
+            raise ProviderError('synthetic second image unavailable')
+        return result
+
+    monkeypatch.setattr(perception, 'json_completion', fail_second)
+    sources = [upload(client, request=f'retry-multi-{index:03}').json() for index in range(2)]
+    body = multi_message(client, sources)
+    client.post('/api/chat', json=body)
+    turn = app.state.db.get('chat_turns', body['request_id'])
+    assert turn['status'] == 'failed' and len(turn['attachment_evidence']['attachments']) == 1
+    assert turn['attachments'][0]['observation']['summary']
+    client.post(f"/api/chat/{body['request_id']}/retry")
+    turn = app.state.db.get('chat_turns', body['request_id'])
+    assert turn['status'] == 'completed', turn.get('error')
+    assert len(calls) == 3 and len(turn['attachment_evidence']['attachments']) == 2
+    from fitness_agent.chat_attachments import read_saved_attachment
+    from fitness_agent.conversation import Message
+
+    followup = Message(text='看看这些图', request_id='multi-followup-001', thread_id='legacy')
+    assert len(read_saved_attachment(app.state.db, settings, followup, body['request_id'])['attachments']) == 2
+    media_path(settings, app.state.db.get('chat_attachments', sources[1]['id'])).write_bytes(b'changed')
+    with pytest.raises(ValueError, match='已变化'):
+        read_saved_attachment(app.state.db, settings, followup, body['request_id'])

@@ -10,7 +10,7 @@ let cursor=0,refCursor=0,pending,error,postResult,uploadResult,historyData=[],co
 const react={useState:initial=>{const index=cursor++;if(!(index in states))states[index]=typeof initial==='function'?initial():initial;return[states[index],value=>{states[index]=typeof value==='function'?value(states[index]):value;}];},useRef:initial=>refs[refCursor++]||=( {current:initial}),useEffect:fn=>effects.push(fn)};
 const ui={Modal:()=>null,ErrorBox:()=>null,date:value=>value,id:(()=>{let index=0;return()=>`request-${++index}`;})(),
   useResource:()=>({data:historyData,reload(){},setData(fn){historyData=fn(historyData);}}),useAction:()=>({busy:false,act:fn=>{pending=fn().catch(cause=>{error=cause;});return pending;}})};
-const api={draftKey:key=>key,apiUrl:path=>'/api'+path,token:()=> 'test-only',api:async(path,options)=>{calls.push({path,...options});return typeof uploadResult==='function'?uploadResult():uploadResult;},post:async(path,body)=>{calls.push({path,body});if(failSend&&path==='/chat')throw new Error('synthetic disconnect');return postResult;}};
+const api={draftKey:key=>key,apiUrl:path=>'/api'+path,token:()=> 'test-only',api:async(path,options)=>{calls.push({path,...options});return typeof uploadResult==='function'?uploadResult():uploadResult;},post:async(path,body)=>{calls.push({path,body});if(failSend&&path==='/chat')throw new Error('synthetic disconnect');return typeof postResult==='function'?postResult(path,body):postResult;}};
 function load(file,mocks={}){
   // 只替换Hook和外部边界，保留正式的校验函数与事件处理代码。
   const module={exports:{}};
@@ -33,7 +33,7 @@ const button=(tree,label)=>tree.find(node=>node.type==='button'&&text(node)===la
 const submit=tree=>tree.find(node=>node.type==='form').props.onSubmit({preventDefault(){}});
 const choose=(tree,file)=>{
   // 模拟手机文件控件；异步上传期间必须保留选择，完成后才能清空以支持再次选择同一张图。
-  const input={files:[file],value:'synthetic'};
+  const input={files:Array.isArray(file)?file:[file],value:'synthetic'};
   return {input,done:tree.find(node=>node.type==='input'&&node.props.type==='file').props.onChange({target:input,currentTarget:input})};
 };
 let tree=render();const source={id:'source-1',kind:'image',filename:'image.png',thread_id:'one'};
@@ -67,9 +67,10 @@ uploadResult={...source,thread_id:'two'};paste(tree,[new File(['synthetic'],'ima
 assert.equal(prevented,true);assert.equal(calls.at(-1).path,'/chat/attachments');assert.equal(calls.at(-1).body.get('thread_id'),'two');
 assert.equal(calls.at(-1).body.get('file').type,'image/png');assert.equal(calls.length,beforePaste+1);
 tree=render();assert.ok(tree.some(node=>node.type===attachments.ChatAttachmentView));
-paste(tree,[new File(['a'],'one.png'),new File(['b'],'two.png')]);await pending;
-assert.match(error.message,/一个附件/);assert.equal(calls.length,beforePaste+1);
-paste(tree,[new File(['x'],'bad.mp4')]);await pending;assert.match(error.message,/不支持视频/);assert.equal(calls.length,beforePaste+1);
+let imageNumber=1;uploadResult=()=>({...source,id:`image-${imageNumber++}`,thread_id:'two'});
+paste(tree,[new File(['a'],'one.png'),new File(['b'],'two.png')]);await pending;tree=render();
+assert.equal(tree.filter(node=>node.type===attachments.ChatAttachmentView).length,3);assert.equal(calls.length,beforePaste+3);
+paste(tree,[new File(['x'],'bad.mp4')]);await pending;assert.match(error.message,/不支持视频/);assert.equal(calls.length,beforePaste+3);
 postResult={configured:false,allowed:false,text:'问题',message:'离线'};submit(tree);await pending;tree=render();const whileQuoted=calls.length;
 paste(tree,[new File(['x'],'image.png')]);assert.equal(calls.length,whileQuoted);
 const input=tree.find(node=>node.type==='textarea');let submitted=0,enterPrevented=0;
@@ -79,6 +80,27 @@ key('Enter',true);key('Enter',false,true);key('Enter',false,false,229);assert.eq
 const form=tree.find(node=>node.type==='form');assert.ok(nodes(form).some(node=>node.type===attachments.ChatAttachmentView));
 assert.ok(tree.some(node=>node.type==='button'&&node.props['aria-label']==='发送'));
 console.log('对话附件：上传/报价/确认、粘贴、幂等、隔离、附件置于输入框、多行输入与中文输入法Enter边界通过。');
+
+// 一次多选和分次追加共用十张上限；移除只影响指定图片，全部报价绑定同一轮发送。
+button(tree,'返回编辑').props.onClick();tree=render();
+assert.equal(tree.find(node=>node.type==='input'&&node.props.type==='file').props.multiple,true);
+const seven=Array.from({length:7},(_,index)=>new File(['synthetic'],`add-${index}.png`));
+await choose(tree,seven).done;tree=render();
+assert.equal(tree.filter(node=>node.type===attachments.ChatAttachmentView).length,10);
+const beforeLimit=calls.length;await choose(tree,new File(['x'],'eleven.png')).done;
+assert.match(error.message,/最多上传10张/);assert.equal(calls.length,beforeLimit);
+tree=render();const previews=tree.filter(node=>node.type===attachments.ChatAttachmentView);
+const removed=previews[3].props.source.id;previews[3].props.onRemove();tree=render();
+assert.equal(tree.filter(node=>node.type===attachments.ChatAttachmentView).length,9);
+assert(!tree.some(node=>node.type===attachments.ChatAttachmentView&&node.props.source.id===removed));
+postResult=(path,body)=>path.endsWith('/quote')?{configured:true,allowed:true,quote_id:`quote-${path}`,attachment_id:path.split('/')[3],text:body.text,upper_estimate_cny:.1}:{id:'multi-turn',text:body.text,status:'running',steps:[],thread_id:'two'};
+submit(tree);await pending;tree=render();
+button(tree,'确认识别并发送').props.onClick();await pending;
+const multiRequest=calls.at(-1).body;assert.equal(multiRequest.attachments.length,9);
+assert.equal(new Set(multiRequest.attachments.map(value=>value.attachment_id)).size,9);
+assert(!('attachment_id' in multiRequest));
+tree=render();assert.equal(tree.filter(node=>node.type===attachments.ChatAttachmentView).length,0);
+console.log('多图：批量选择、粘贴追加、十张上限、逐张移除及整轮发送通过。');
 
 // 直接执行发送后的缩略图展开与复用事件，确保依据不占满消息区。
 states.length=0;cursor=0;effects.length=0;

@@ -42,7 +42,10 @@
 .compose-toolbar .compose-send{background:#ee7c36;color:#fff;transition:background .15s}
 .compose-toolbar .compose-send:hover:not(:disabled){background:#dd6925}
 .compose-toolbar .compose-send:disabled{background:#f2c9ad;color:#fff;opacity:1}
-.compose-attachments{display:flex;align-items:flex-start;gap:10px;min-width:0;padding:0 3px 7px}
+.compose-attachments{display:flex;align-items:flex-start;gap:10px;min-width:0;max-width:100%;overflow-x:auto;padding:7px 7px 10px;overscroll-behavior-x:contain}
+.sent-attachments{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
+.sent-attachments:has(> :nth-child(2)) .sent-attachment{flex-direction:column;align-items:center}
+.sent-attachments:has(> :nth-child(2)) .sent-image{width:88px;height:88px}
 .compose-attachment{position:relative;flex:none;display:grid;place-items:center;width:104px;height:104px;min-width:0;border:1px solid #e2e5e0;border-radius:17px;background:#f5f6f3;color:#73806f}
 /* 图片轨道可收缩，长图的固有高度不能溢出缩略框、遮挡下方文字输入。 */
 .compose-attachment.image{grid-template: minmax(0,1fr) / minmax(0,1fr)}

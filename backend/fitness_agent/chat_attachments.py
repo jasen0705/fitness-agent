@@ -24,6 +24,19 @@ from .training_screenshots import ScreenshotObservation
 
 VERSION = 'chat-attachment-v3'
 OUTPUT_TOKENS = 8192
+MAX_CHAT_IMAGES = 10
+
+
+class AttachmentReference(StrictModel):
+    """每张附件绑定自己的识别报价，多图共用本轮原话与上下文。"""
+    attachment_id: str = Field(min_length=1, max_length=128)
+    attachment_quote_id: str = Field(min_length=1, max_length=128)
+
+
+def attachment_messages(body):
+    """将多图请求展开为兼容原单图链路的引用，顺序与用户选择一致。"""
+    references = getattr(body, 'attachments', [])
+    return [body.model_copy(update={**ref.model_dump(), 'attachments': []}) for ref in references] if references else [body]
 
 
 class AttachmentQuestion(StrictModel):
@@ -118,7 +131,7 @@ def validate_send(db, settings, body, *, offline=False):
     return source, quote
 
 
-def observe_attachment(db, settings, body, step):
+def observe_one_attachment(db, settings, body, step):
     """复用视觉/ASR客户端的预算与缓存，失败不运行 Agent；重试不重做已保存的识别。"""
     source = scoped_source(db, body.attachment_id, body.session_id, body.thread_id)
     path = media_path(settings, source)
@@ -167,7 +180,37 @@ def observe_attachment(db, settings, body, step):
         db.update('chat_attachments', source['id'], analysis_key=key, observation=observation)
     snapshot = {**public_attachment(source, observation), 'source_version': source['normalized_sha256'],
                 'recognition_key': key, 'verified': False}
-    db.update('chat_turns', body.request_id, attachment=public_attachment(source, observation), attachment_evidence=snapshot)
+    return snapshot
+
+
+def observe_attachment(db, settings, body, step):
+    """逐张识别并保留已完成快照；失败重试复用成功部分，十张图仍是同一轮问题。"""
+    messages = attachment_messages(body)
+    snapshots = []
+    for index, message in enumerate(messages, 1):
+        if len(messages) > 1:
+            step('knowledge', 'read_chat_attachment', f'读取第 {index}/{len(messages)} 张图片')
+        snapshots.append(observe_one_attachment(db, settings, message, step))
+        evidence = snapshots[0] if len(messages) == 1 else {
+            **{key: value for key, value in snapshots[0].items() if key != 'observation'},
+            'attachments': snapshots,
+            'observation': {'summary': f'本轮共 {len(messages)} 张图片，已识别 {len(snapshots)} 张'},
+        }
+        turn = db.get('chat_turns', body.request_id)
+        observed = {value['id']: value['observation'] for value in snapshots}
+        previews = [{**value, **({'observation': observed[value['id']]} if value['id'] in observed else {})}
+                    for value in turn.get('attachments', [turn['attachment']])]
+        db.update('chat_turns', body.request_id, attachment={**turn['attachment'], 'observation': evidence['observation']},
+                  attachments=previews, attachment_evidence=evidence)
+
+
+def validate_attachment_media(db, settings, body, evidence):
+    """逐张校验冻结来源和媒体，旧轮次或多图中任意文件变化均不得绕过校验。"""
+    for snapshot in evidence.get('attachments') or [evidence]:
+        source = scoped_source(db, snapshot['id'], body.session_id, body.thread_id)
+        if (source['normalized_sha256'] != snapshot['source_version']
+                or file_hash(media_path(settings, source)) != snapshot['source_version']):
+            raise ValueError('附件内容已变化，请重新上传')
 
 
 def attachment_evidence(db, body):
@@ -177,6 +220,9 @@ def attachment_evidence(db, body):
     snapshot = turn.get('attachment_evidence')
     if not snapshot or snapshot['id'] != source['id'] or snapshot['source_version'] != source['normalized_sha256']:
         raise ValueError('本轮附件识别尚未完成或来源已变化')
+    expected = [ref['attachment_id'] for ref in turn.get('attachment_refs', [])] or [source['id']]
+    if [value['id'] for value in snapshot.get('attachments') or [snapshot]] != expected:
+        raise ValueError('本轮图片尚未全部识别，请继续处理')
     return {**snapshot, 'record_result': turn.get('attachment_record_result'),
             'notice': '视觉阶段已读取图片，优先使用training结构中的日期、完成状态和逐组数值。'
             '缺失重量可以保留为空，0kg有实际次数不等于未完成；0次及明确未完成项不入账。'
@@ -192,9 +238,8 @@ def read_saved_attachment(db, settings, body, turn_id):
             or context_key(turn.get('session_id'), turn.get('thread_id')) != context_key(body.session_id, body.thread_id)):
         raise ValueError('该轮附件不可读取，请使用本对话中有效的已完成轮次')
     source = scoped_source(db, turn['attachment_id'], body.session_id, body.thread_id)
-    if file_hash(media_path(settings, source)) != source['normalized_sha256']:
-        raise ValueError('附件媒体已变化，请重新上传核对')
     result = attachment_evidence(db, body.model_copy(update={'request_id': turn_id, 'attachment_id': source['id']}))
+    validate_attachment_media(db, settings, body, result)
     return {**result, 'turn_id': turn_id}
 
 
@@ -224,7 +269,7 @@ def register_attachments(app, db, settings):
                 while chunk := await file.read(1024**2):
                     total += len(chunk)
                     if total > MAX_BYTES:
-                        raise HTTPException(413, '每条消息支持一个不超过10MB的附件')
+                        raise HTTPException(413, '每张图片或语音文件不能超过10MB')
                     output.write(chunk)
             if not total:
                 raise HTTPException(422, '附件为空')

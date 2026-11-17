@@ -226,12 +226,9 @@ class AgentRuntime:
         for fact in state["facts"]:
             result, name = fact["result"], fact["tool"]
             if name == 'read_chat_attachment':
-                from .chat_attachments import media_path, read_saved_attachment, scoped_source
-                from .media import file_hash
+                from .chat_attachments import read_saved_attachment, validate_attachment_media
 
-                source = scoped_source(self.runner.db, result['id'], self.runner.body.session_id, self.runner.body.thread_id)
-                if file_hash(media_path(self.runner.provider.settings, source)) != result['source_version']:
-                    raise ValueError('附件内容已变化，请重新上传')
+                validate_attachment_media(self.runner.db, self.runner.provider.settings, self.runner.body, result)
                 if result.get('turn_id') and fingerprint(read_saved_attachment(self.runner.db,
                         self.runner.provider.settings, self.runner.body, result['turn_id'])) != fingerprint(result):
                     raise ValueError('附件历史识别已变化，请重新核对')

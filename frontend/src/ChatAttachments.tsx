@@ -11,7 +11,9 @@ export interface AttachmentQuote {
   configured:boolean;allowed:boolean;upper_estimate_cny:number|null;model:string;destination:string;message:string;
   text:string;quote_id?:string;attachment_id?:string;
   chat_model?:string;chat_destination?:string;
+  attachments?:AttachmentQuote[];
 }
+export const maxChatImages=10;
 export const chatFileAccept='.jpg,.jpeg,.png,.webp,.wav,.mp3,.m4a,.ogg,.webm,.flac,.aac';
 
 export function validateChatFile(file:File) {
@@ -19,6 +21,13 @@ export function validateChatFile(file:File) {
   if(!file.size)throw new Error('附件为空');
   if(file.size>10*1024**2)throw new Error('附件不能超过10MB');
   if(!chatFileAccept.split(',').some(extension=>file.name.toLowerCase().endsWith(extension)))throw new Error('请选择图片或语音文件，不支持视频');
+}
+
+export function validateChatFiles(files:File[],existing:ChatAttachment[]) {
+  // 整批先校验，超限不偷偷截断；语音沿用单文件消息，图片可连续追加到十张。
+  files.forEach(validateChatFile);
+  if(files.length+existing.length>maxChatImages)throw new Error('每条消息最多上传10张图片，请移除部分图片后再添加');
+  if(files.length+existing.length>1&&(existing.some(source=>source.kind!=='image')||files.some(file=>! /\.(jpe?g|png|webp)$/i.test(file.name))))throw new Error('多附件消息只支持图片，语音请单独发送');
 }
 
 export function ChatUploadPreview({file}:{file:File}) {

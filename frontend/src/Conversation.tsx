@@ -23,7 +23,7 @@ import {NextTrainingSummary,weightBasisLabels} from './NextTraining';
 import {HandoffText} from './XunjiBridge';
 import RunInspector from './RunInspector';
 import DemoTasks from './DemoTasks';
-import {ChatAttachmentView,ChatUploadPreview,chatFileAccept,validateChatFile} from './ChatAttachments';
+import {ChatAttachmentView,ChatUploadPreview,chatFileAccept,maxChatImages,validateChatFiles} from './ChatAttachments';
 import type {AttachmentQuote,ChatAttachment} from './ChatAttachments';
 
 type ConfirmationCallback = () => void | Promise<void>;
@@ -156,7 +156,7 @@ export function Conversation({sessionId,threadId,onHistoryChange,onSheet,onSessi
   const context=sessionId?`session:${sessionId}`:`thread:${threadId||'legacy'}`;
   const history=useResource<ChatTurn[]>(()=>api(`/chat?${sessionId?`session_id=${encodeURIComponent(sessionId)}`:`thread_id=${encodeURIComponent(threadId||'legacy')}`}`),context);
   const [selectedRun,setSelectedRun]=useState<string|null>(null);
-  const [attachment,setAttachment]=useState<ChatAttachment|null>(null),[attachmentQuote,setAttachmentQuote]=useState<AttachmentQuote|null>(null);
+  const [attachments,setAttachments]=useState<ChatAttachment[]>([]),[attachmentQuote,setAttachmentQuote]=useState<AttachmentQuote|null>(null);
   const [uploadingFile,setUploadingFile]=useState<File|null>(null);
   const fileInput=useRef<HTMLInputElement>(null),attachmentRequest=useRef('');
   const [updates,setUpdates]=useState<Record<string,ChatTurn>>({}),[connections,setConnections]=useState<Record<string,string>>({});
@@ -166,7 +166,7 @@ export function Conversation({sessionId,threadId,onHistoryChange,onSheet,onSessi
   const turns=(history.data||[]).filter(turn=>sessionId?turn.session_id===sessionId:!turn.session_id&&(turn.thread_id||'legacy')===(threadId||'legacy')).map(turn=>turn.status!=='running'||connections[turn.id]?turn:updates[turn.id]||turn);
   const runningIds=turns.filter(turn=>turn.status==='running').map(turn=>turn.id),runningKey=runningIds.join(','),running=runningIds.length>0;
   const [inspectorVisible,setInspectorVisible]=useState(false);
-  useEffect(()=>{setUpdates({});setConnections({});sentTurn.current=null;setAttachment(null);setAttachmentQuote(null);setUploadingFile(null);attachmentRequest.current='';},[context]);
+  useEffect(()=>{setUpdates({});setConnections({});sentTurn.current=null;setAttachments([]);setAttachmentQuote(null);setUploadingFile(null);attachmentRequest.current='';},[context]);
   useEffect(()=>{
     if(!runningKey)return;
     const controller=new AbortController(),{signal}=controller;
@@ -209,16 +209,19 @@ export function Conversation({sessionId,threadId,onHistoryChange,onSheet,onSessi
   }
   const confirmation:ConfirmationControl={busy:action.busy||confirmationBusy,begin:beginConfirmation,end:endConfirmation};
   useEffect(()=>{if(text)sessionStorage.setItem(draftKey(context),text);else sessionStorage.removeItem(draftKey(context));},[text,context]);
-  function uploadAttachment(file:File):Promise<void> {
-    // 上传仅校验和保存本机附件；旧主题的迟到响应不能占用新主题输入框。
+  function uploadAttachments(files:File[]):Promise<void> {
+    // 整批校验后逐张上传，保留已成功图片；旧主题的迟到响应不能占用新主题。
     if(confirmationLock.current||running||attachmentQuote)return Promise.resolve();
     return action.act(async()=>{
-      validateChatFile(file);const data=new FormData();data.append('file',file,file.name);data.set('request_id',id());
-      data.set(sessionId?'session_id':'thread_id',sessionId||threadId||'legacy');
-      setUploadingFile(file);
+      validateChatFiles(files,attachments);
       try{
-        const source=await api<ChatAttachment>('/chat/attachments',{method:'POST',body:data});
-        if(mounted.current&&currentContext.current===context){setAttachment(source);attachmentRequest.current='';}
+        for(const file of files){
+          if(!mounted.current||currentContext.current!==context)return;
+          const data=new FormData();data.append('file',file,file.name);data.set('request_id',id());
+          data.set(sessionId?'session_id':'thread_id',sessionId||threadId||'legacy');setUploadingFile(file);
+          const source=await api<ChatAttachment>('/chat/attachments',{method:'POST',body:data});
+          if(mounted.current&&currentContext.current===context){setAttachments(previous=>[...previous,source]);attachmentRequest.current='';}
+        }
       }finally{if(mounted.current&&currentContext.current===context)setUploadingFile(null);}
     });
   }
@@ -228,22 +231,25 @@ export function Conversation({sessionId,threadId,onHistoryChange,onSheet,onSessi
     if(!files.length)return;
     event.preventDefault();
     if(action.busy||confirmationBusy||running||attachmentQuote)return;
-    if(files.length>1){void action.act(async()=>{throw new Error('每条消息支持一个附件，请只粘贴一张图片或一个文件');});return;}
-    void uploadAttachment(files[0]);
+    void uploadAttachments(files);
   }
   function send(value:string,approved?:AttachmentQuote):Promise<void> {
     // 请求保存后立即呈现任务并订阅真实增量；旧主题请求不能清空新主题草稿或污染当前历史。
     if(confirmationLock.current||running||(attachmentQuote&&!approved))return Promise.resolve();
     return action.act(async()=>{
       const scope={session_id:sessionId||null,thread_id:sessionId?null:threadId||'legacy'};
-      if(attachment&&!approved){
-        const quote=await post<AttachmentQuote>(`/chat/attachments/${encodeURIComponent(attachment.id)}/quote`,{text:value,...scope});
+      if(attachments.length&&!approved){
+        const quotes=await Promise.all(attachments.map(source=>post<AttachmentQuote>(`/chat/attachments/${encodeURIComponent(source.id)}/quote`,{text:value,...scope})));
+        const quote=quotes.length===1?quotes[0]:{...quotes[0],attachments:quotes,allowed:quotes.every(value=>value.allowed),configured:quotes.every(value=>value.configured),
+          upper_estimate_cny:quotes.every(value=>value.upper_estimate_cny!=null)?quotes.reduce((sum,value)=>sum+value.upper_estimate_cny!,0):null,
+          message:quotes.find(value=>!value.allowed)?.message||`本轮共 ${quotes.length} 张图片，以下为全部图片的识别费用上限。`};
         if(mounted.current&&currentContext.current===context){setAttachmentQuote(quote);attachmentRequest.current=id();}return;
       }
-      if(approved&&(!approved.allowed||!approved.quote_id||approved.attachment_id!==attachment?.id))return;
+      const quotes=approved?.attachments||(approved?[approved]:[]);
+      if(approved&&(!approved.allowed||quotes.length!==attachments.length||quotes.some((quote,index)=>!quote.quote_id||quote.attachment_id!==attachments[index].id)))return;
       const turn=await post<ChatTurn>('/chat',{text:value,request_id:approved?attachmentRequest.current:id(),...scope,
-        ...(approved?{attachment_id:approved.attachment_id,attachment_quote_id:approved.quote_id}:{})});
-      if(!mounted.current||currentContext.current!==context)return;setSelectedRun(turn.id);sentTurn.current=turn.id;history.setData(previous=>[...(previous||[]).filter(item=>item.id!==turn.id),turn]);setText('');setAttachment(null);setAttachmentQuote(null);attachmentRequest.current='';history.reload();onHistoryChange?.();
+        ...(quotes.length>1?{attachments:quotes.map(quote=>({attachment_id:quote.attachment_id,attachment_quote_id:quote.quote_id}))}:approved?{attachment_id:approved.attachment_id,attachment_quote_id:approved.quote_id}:{})});
+      if(!mounted.current||currentContext.current!==context)return;setSelectedRun(turn.id);sentTurn.current=turn.id;history.setData(previous=>[...(previous||[]).filter(item=>item.id!==turn.id),turn]);setText('');setAttachments([]);setAttachmentQuote(null);attachmentRequest.current='';history.reload();onHistoryChange?.();
     });
   }
   function resume(turnId:string):Promise<void> {
@@ -261,7 +267,12 @@ export function Conversation({sessionId,threadId,onHistoryChange,onSheet,onSessi
         // 只在本人发送后定位新消息，流式刷新和历史读取不会抢走滚动位置。
         if(!node||sentTurn.current!==turn.id)return;sentTurn.current=null;if(!sessionId)node.scrollIntoView({block:'start',behavior:'auto'});
       }}><div className="user-message">
-        {turn.attachment&&<ChatAttachmentView source={turn.attachment} disabled={action.busy||confirmationBusy||running||!!attachmentQuote} onReuse={()=>{setAttachment(turn.attachment!);attachmentRequest.current='';}}/>}
+        {!!(turn.attachments?.length||turn.attachment)&&<div className="sent-attachments">{(turn.attachments||[turn.attachment!]).map(source=><ChatAttachmentView key={source.id} source={source} disabled={action.busy||confirmationBusy||running||!!attachmentQuote} onReuse={()=>void action.act(async()=>{
+          // 复用也遵守数量与语音边界，不能挤掉已经选好的图片。
+          if(attachments.length>=maxChatImages)throw new Error('每条消息最多上传10张图片');
+          if(attachments.length&&(source.kind!=='image'||attachments.some(value=>value.kind!=='image')))throw new Error('语音请单独发送');
+          if(!attachments.some(value=>value.id===source.id))setAttachments(previous=>[...previous,source]);attachmentRequest.current='';
+        })}/>)}</div>}
         <p className="user-bubble">{turn.text}</p></div>
         {sessionId?<ProcessPanel turn={turn}/>:<details className="message-process"><summary>{turn.status==='running'?'正在处理…':turn.status==='failed'?'处理已中断':'查看处理过程'}{turn.steps.length>0&&` · ${turn.steps.length} 步`}</summary><ProcessPanel turn={turn}/></details>}
         {turn.status==='running'&&connections[turn.id]&&<p className="chat-stream-connection" role="status">{connections[turn.id]}</p>}<ErrorBox error={turn.error}/>
@@ -272,21 +283,20 @@ export function Conversation({sessionId,threadId,onHistoryChange,onSheet,onSessi
       </article>)}
     </div>
     {sessionId&&<div className="quick-phrases">{['上次这个动作多少','下一组加 2.5 公斤','下一个动作','跳过这个动作','这个动作换平替','开始休息'].map(phrase=><button className="button secondary small" disabled={action.busy||confirmationBusy||running} key={phrase} onClick={()=>void send(phrase)}>{phrase}</button>)}</div>}
-    <form className="chat-compose" onSubmit={e=>{e.preventDefault();if(text.trim()||attachment)void send(text.trim()||'请解读本次附件，说明能确定的内容和仍需核对的地方。');}}>
-      {(uploadingFile||attachment)&&<div className="compose-attachments">{uploadingFile?<ChatUploadPreview file={uploadingFile}/>:attachment&&<ChatAttachmentView source={attachment} disabled={action.busy||confirmationBusy||running||!!attachmentQuote} onRemove={()=>{setAttachment(null);attachmentRequest.current='';}}/>}</div>}
-      <input hidden type="file" ref={fileInput} accept={chatFileAccept} aria-label="选择图片或语音文件" onChange={async e=>{
+    <form className="chat-compose" onSubmit={e=>{e.preventDefault();if(text.trim()||attachments.length)void send(text.trim()||'请解读本次附件，说明能确定的内容和仍需核对的地方。');}}>
+      {(uploadingFile||attachments.length>0)&&<div className="compose-attachments">{attachments.map(source=><ChatAttachmentView key={source.id} source={source} disabled={action.busy||confirmationBusy||running||!!attachmentQuote} onRemove={()=>{setAttachments(previous=>previous.filter(value=>value.id!==source.id));attachmentRequest.current='';}}/>)}{uploadingFile&&<ChatUploadPreview file={uploadingFile}/>}</div>}
+      <input hidden type="file" multiple ref={fileInput} accept={chatFileAccept} aria-label="选择图片或语音文件" onChange={async e=>{
         // 显式携带文件名上传，并在上传结束后清空选择，避免手机浏览器提前释放文件。
-        const input=e.currentTarget,file=input.files?.[0];
-        if(file)await uploadAttachment(file);
-        input.value='';
+        const input=e.currentTarget,files=Array.from(input.files||[]);
+        try{if(files.length)await uploadAttachments(files);}finally{input.value='';}
       }}/>
       <label className="compose-input"><span className="sr-only">对训练助手说</span><textarea aria-label="对训练助手说" rows={2} maxLength={2000} value={text} onChange={e=>setText(e.target.value)} onPaste={pasteAttachment} onKeyDown={e=>{
         // Enter发送，Shift+Enter换行；输入法组合键仍由浏览器处理。
         if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();e.currentTarget.form?.requestSubmit();}
       }} placeholder={sessionId?'这组 82.5 做了 6 个':'询问练记'} disabled={action.busy||confirmationBusy||running||!!attachmentQuote}/></label>
       <div className="compose-toolbar"><button className="compose-add" type="button" aria-label="添加图片或语音" title="上传附件，也可直接粘贴图片" disabled={action.busy||confirmationBusy||running||!!attachmentQuote} onClick={()=>fileInput.current?.click()}><Plus size={25} strokeWidth={1.6}/></button>
-      {!sessionId&&<span className="compose-hint">图片 / 语音 · Enter 发送</span>}
-      <button className="compose-send" aria-label="发送" title="发送 · Enter" disabled={action.busy||confirmationBusy||running||!!attachmentQuote||(!text.trim()&&!attachment)} type="submit"><ArrowUp size={24} strokeWidth={1.8}/></button></div></form>{action.feedback}
+      {!sessionId&&<span className="compose-hint">{attachments[0]?.kind==='audio'?'语音附件':attachments.length?`${attachments.length} / ${maxChatImages} 张图片`:'最多 10 张图片 / 语音'} · Enter 发送</span>}
+      <button className="compose-send" aria-label="发送" title="发送 · Enter" disabled={action.busy||confirmationBusy||running||!!attachmentQuote||(!text.trim()&&!attachments.length)} type="submit"><ArrowUp size={24} strokeWidth={1.8}/></button></div></form>{action.feedback}
     {!sessionId&&!turns.length&&<div className="prompt-grid">{[
       ['沿用上次','按我上次的训练记录整理这次安排','沿用训记记录中的动作和组次'],
       ['训练分析','结合最近训练记录，分析我的训练表现','看变化，找下一步重点'],
