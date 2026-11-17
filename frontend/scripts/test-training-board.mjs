@@ -39,13 +39,16 @@ assert.equal(classify(['卧推','跑步'],[],5),'training','力量混合有氧�
 assert.equal(classify(['卧推'],['休息日'],4),'training','实际力量记录优先于休息标题');
 const data={anchor:today,today,weeks:6,...range,summary:facts,days:[{date:today,summary:facts,exercises:[],scheduled:[]}],buckets:[],movements:[]};
 const nutritionData={range,plans:[],summary:{target_days:0},days:[{date:today,target:null,calendar:null,recorded_meals:0}]};
-const board=load('TrainingBoard.tsx',{react,'./analytics':analytics,'./BoardNutrition':dietComponents,'./NutritionPlanner':{default:()=>null},'./training-board-data':helper,'./api':{api:path=>{calls.push(path);return Promise.resolve(data);}},'./ui':{ErrorBox:()=>null,Loading:()=>null,useResource:loader=>{void loader();return {data:calls.at(-1).startsWith('/nutrition?')?nutritionData:data,error:'',reload(){},setData(){}};}}});
+const mealComponent=()=>null;
+const board=load('TrainingBoard.tsx',{react,'./analytics':analytics,'./BoardNutrition':dietComponents,'./BoardMeals':{default:mealComponent},'./NutritionPlanner':{default:()=>null},'./training-board-data':helper,'./api':{api:path=>{calls.push(path);return Promise.resolve(data);}},'./ui':{ErrorBox:()=>null,Loading:()=>null,useResource:loader=>{void loader();return {data:calls.at(-1).startsWith('/nutrition?')?nutritionData:data,error:'',reload(){},setData(){}};}}});
 function nodes(value) {return !value||typeof value!=='object'?[]:[value,...[value.props?.children].flat(Infinity).flatMap(nodes)];}
 function text(value) {return Array.isArray(value)?value.map(text).join(''):value&&typeof value==='object'?text(value.props?.children):typeof value==='string'||typeof value==='number'?String(value):'';}
 let chat=0,records=0,nutritionRecords=0;
 function render() {cursor=0;return board.default({onChat:()=>chat++,onRecords:()=>records++,onImport(){},onNutrition:()=>nutritionRecords++});}
 let view=render();
 assert.ok(text(view).includes('训练看板')&&text(view).includes('这天还没有训练记录'));
+assert.equal(nodes(view).find(node=>node.type===mealComponent).props.day,today);
+nodes(view).find(node=>node.type==='button'&&text(node)==='饮食记录').props.onClick();
 nodes(view).find(node=>node.type==='button'&&text(node).includes('完整记录与更正')).props.onClick();
 nodes(view).find(node=>node.type==='button'&&text(node).includes('和 Agent 记一次训练')).props.onClick();
 assert.equal(chat,1);assert.equal(records,1);
@@ -58,6 +61,7 @@ view=render();
 nodes(view).find(node=>node.props?.['aria-label']==='上一周').props.onClick();
 view=render();
 assert.ok(!text(view).includes('这天还没有训练记录'),'换周时不显示旧窗口内容');
+assert.equal(nodes(view).find(node=>node.type===mealComponent).props.day,analytics.shiftAnalyticsDate('week',today,-1),'训练数据未返回时，餐食仍可按新日期独立加载');
 assert.ok(calls.every(path=>path.startsWith('/training-board?')||path.startsWith('/nutrition?')));
 assert.ok(calls.some(path=>path.includes(analytics.shiftAnalyticsDate('week',today,-1))));
 console.log('训练看板：零与缺失、折线断点、真实导航、只读请求及换周防串值通过。');

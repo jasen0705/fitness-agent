@@ -25,7 +25,7 @@ function FoodFields({ item, onChange, onRemove, index }: {item:FoodPortion;onCha
     </div><label className="personal-check"><input disabled={!!item.food_ref} type="checkbox" checked={item.estimated} onChange={e=>onChange({...item,estimated:e.target.checked})}/><span>份量或成分包含估计</span></label>{onRemove&&<button type="button" className="text-button danger" onClick={onRemove}>移除此食物</button>}</fieldset>;
 }
 
-function RecordForm({initial, proposal, kind, day, onSaved, onClose}: {initial?:PersonalRecord;proposal?:PersonalRecordProposal;kind:RecordKind;day:string;onSaved:(result?:PersonalRecordProposal)=>void|Promise<void>;onClose:()=>void}) {
+export function RecordForm({initial, proposal, kind, day, onSaved, onClose}: {initial?:PersonalRecord;proposal?:PersonalRecordProposal;kind:RecordKind;day:string;onSaved:(result?:PersonalRecordProposal)=>void|Promise<void>;onClose:()=>void}) {
   // 用户可在采用前修正模型候选；保存事实、修订和确认走各自真实接口。
   const [record,setRecord] = useState<PersonalPayload>(()=>structuredClone(initial?.record || proposal?.record || blankPersonalRecord(kind,day)));
   const [source,setSource] = useState(''), [reason,setReason] = useState(''), [requestId] = useState(id), action=useAction();
