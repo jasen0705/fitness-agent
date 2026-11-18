@@ -4,21 +4,18 @@ import vm from 'node:vm';
 import { webcrypto } from 'node:crypto';
 import ts from 'typescript';
 
-// 执行正式身份切换；草稿按身份保存，换身份不展示旧草稿，内存通过刷新退出。
+// 使用页面实际调用的身份切换入口，确认换身份不会显示旧草稿。
 const module = { exports: {} }, store = {
   'fitness-agent-access-token': 'new-user-token', 'fitness-current-chat': 'old-thread',
   'fitness-compose:legacy': '私人草稿', 'fitness-compose:old-session': '另一条草稿', 'other-setting': 'keep',
 };
-let reloads = 0;
 Object.defineProperty(store, 'removeItem', { value(key) { delete store[key]; } });
 Object.defineProperty(store, 'getItem', { value(key) { return store[key] ?? null; } });
 Object.defineProperty(store, 'setItem', { value(key, value) { store[key] = value; } });
 const source = readFileSync(new URL('../src/api.ts', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
-vm.runInNewContext(outputText, { exports: module.exports, sessionStorage: store, crypto: webcrypto, TextEncoder,
-  window: { location: { reload() { reloads++; } } } });
-await module.exports.enterWorkspace();
-assert.equal(reloads, 1);
+vm.runInNewContext(outputText, { exports: module.exports, sessionStorage: store, crypto: webcrypto, TextEncoder });
+await module.exports.selectWorkspace();
 assert.equal(store['fitness-current-chat'], undefined);
 assert.equal(store['fitness-agent-access-token'], 'new-user-token');
 const first = module.exports.draftKey('legacy');

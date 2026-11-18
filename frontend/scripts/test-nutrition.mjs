@@ -3,7 +3,6 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import vm from 'node:vm';
 import ts from 'typescript';
-import './test-carb-cycling.mjs';
 
 // 执行真实数据转换与候选核对组件，网络和 Hook 调度由隔离测试驱动。
 const require=createRequire(import.meta.url),stores={card:[],editor:[]},calls=[];

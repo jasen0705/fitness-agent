@@ -7,10 +7,8 @@ export function apiUrl(path:string) {
   // 免费云入口保留同源 API 转发；自有 HTTPS 后端可配置公开来源直连。
   return `${API_ORIGIN}/api${path}`;
 }
-export const token = () => sessionStorage.getItem(TOKEN_KEY) || '';
 // 从会话存储中读取访问令牌
-export const setToken = (value: string) => sessionStorage.setItem(TOKEN_KEY, value);
-// 将访问令牌写入会话存储
+export const token = () => sessionStorage.getItem(TOKEN_KEY) || '';
 export async function selectWorkspace(workspaceId?:string) {
   // 已验证身份才切换草稿命名空间；Cookie 登录使用后端返回的非秘密身份摘要。
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token()));
@@ -21,11 +19,6 @@ export async function selectWorkspace(workspaceId?:string) {
 export function draftKey(context: string) {
   // 已验证的工作空间下保存草稿；旧版无身份草稿留存但不自动展示。
   return `fitness-compose:${sessionStorage.getItem(WORKSPACE_KEY) || 'unverified'}:${context}`;
-}
-export async function enterWorkspace() {
-  // 登录后刷新卸载前一身份的请求和内存状态，已保存记录与各身份草稿保持。
-  await selectWorkspace();
-  window.location.reload();
 }
 export async function logout() {
   // 服务端清除 HttpOnly Cookie 后退出当前页面，保留已经保存的记录及各身份草稿。

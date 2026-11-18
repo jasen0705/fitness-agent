@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
-    "test": "node scripts/test-private-entry.mjs && node scripts/test-api-origin.mjs && node scripts/test-workspace-login.mjs && node scripts/test-set-targets.mjs && node scripts/test-chat-stream.mjs && node scripts/test-review.mjs && node scripts/test-import-sample.mjs && node scripts/test-memories.mjs && node scripts/test-answer-quality.mjs && node scripts/test-analytics.mjs && node scripts/test-training-board.mjs && node scripts/test-board-meals.mjs && node scripts/test-personal-records.mjs && node scripts/test-nutrition.mjs && node scripts/test-personal-intakes.mjs && node scripts/test-food-lookup.mjs && node scripts/test-retrieval.mjs && node scripts/test-retrieval-settings.mjs && node scripts/test-next-training.mjs && node scripts/test-longitudinal-card.mjs && node scripts/test-training-program.mjs && node scripts/test-personal-training.mjs && node scripts/test-training-screenshots.mjs && node scripts/test-engineering.mjs && node scripts/test-chat-attachments.mjs && node scripts/test-knowledge.mjs && node scripts/test-daily-sync.mjs",
+    "test": "node --test \"scripts/test-*.mjs\"",
     "test:training-screenshots": "node scripts/test-training-screenshots.mjs",
     "preview": "vite preview --host 127.0.0.1"
   },

@@ -1,4 +1,4 @@
-import type { ChatTurn, Evidence } from './types';
+import type { Evidence } from './types';
 
 export interface RunEvent {
   ordinal: number; agent: string; tool: string; success: boolean | null; summary: string;
@@ -36,4 +36,3 @@ export interface EvaluationReport {
     turns: Array<{ prompt: string; status: string; answer: string; quality?: string; events: RunEvent[]; evidence?: Evidence[] | null;
       retrieval_evidence?: Array<{ id: string; source_id: string; source_version: string; collection: string; quote: string; title: string }> | null }> }>;
 }
-export type RunSelection = Pick<ChatTurn, 'id' | 'status'>;

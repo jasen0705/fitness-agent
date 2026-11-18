@@ -15,6 +15,8 @@ vm.runInNewContext(outputText,{exports:module.exports,Blob,setTimeout:callback=>
   if(name==='react')return {useRef:value=>({current:value}),useState:initial=>{const slot=cursor++;if(!(slot in state))state[slot]=initial;return[state[slot],value=>{state[slot]=typeof value==='function'?value(state[slot]):value;}];}};
   if(name==='./api')return {api:async()=>resources.data,post:async(path,body)=>{calls.push({path,body});return nextResponse;}};
   if(name==='./ui')return {useResource:()=>resources,useAction:()=>({busy:false,act:fn=>{pending=fn();},feedback:null})};
+  if(name==='./TrainingScreenshots')return {default:()=>null};
+  if(name==='./NextTraining')return {weightBasisLabels:{}};
   return require(name);
 }});
 const {default:Bridge,HandoffText}=module.exports;

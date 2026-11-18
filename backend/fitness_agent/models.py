@@ -196,22 +196,6 @@ class Draft(StrictModel):
     combinations: list[WorkoutCombination] = Field(default_factory=list, max_length=20)
     issues: list[Evidence] = Field(default_factory=list, max_length=30)
 
-class LinkImport(StrictModel):
-    """链接导入请求：待解析的文本及其分集编号。"""
-
-    text: str = Field(min_length=1, max_length=5000)
-    part: int | None = Field(default=None, ge=1, le=1000)
-
-
-class ImportSample(StrictModel):
-    """浏览器本地视频元数据仅用于预估；正式上传仍由 ffprobe 校验，不能绕过预算。"""
-    duration_seconds: float = Field(gt=0, allow_inf_nan=False)
-    size_bytes: int = Field(gt=0)
-    width: int = Field(gt=0, le=32768)
-    height: int = Field(gt=0, le=32768)
-    has_audio: bool | None = None
-
-
 class Profile(StrictModel):
     """用户资料：训练经验、目标、身体数据与限制条件。"""
 
