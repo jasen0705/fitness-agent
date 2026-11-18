@@ -33,6 +33,13 @@ def freeze_harness(output, content):
     return hashlib.sha256(content).hexdigest()
 
 
+def recovery_context(evidence, day):
+    """只在恢复未知的对照题移除恢复自述，查询故障和缺记录各自只改变一个条件。"""
+    recovery = ('我还没有提供这两天的睡眠、酸痛和精力情况。' if evidence == 'unknown_recovery'
+                else '昨晚睡眠和平时相当，目前没有疼痛或明显酸痛，精力正常。')
+    return f' 本轮状态（{day.isoformat()}）：今天还没有训练，下次有四十分钟。{recovery}'
+
+
 def main():
     """隔离业务和统一费用账本；比较时不把审核通过率当成回答解决率。"""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -58,8 +65,13 @@ def main():
     project = Path(__file__).resolve().parents[1]
     dataset_path = args.dataset.resolve() if args.dataset else project/'evals/response-purpose-v1.json'
     dataset = json.loads(dataset_path.read_text(encoding='utf-8'))
+    identifiers = [case['id'] for case in dataset['cases']]
+    if len(identifiers) != len(set(identifiers)):
+        parser.error('题号重复，无法区分同一轮的结果')
     cases = [{**c, 'repeat': repeat} for repeat in range(1, args.repeats+1)
              for c in dataset['cases'] if args.split == 'all' or c['split'] == args.split]
+    if not cases:
+        parser.error(f'题集中没有 {args.split} 案例')
     if any('weight_bases' in c and len(c['weight_bases']) != len(c.get('records', [])) for c in cases):
         parser.error('逐组重量口径必须与合成实际组一一对应，不能截断或推断缺项')
     print(json.dumps({'variant': args.variant, 'cases': [c['id'] for c in cases], 'live': args.live,
@@ -72,14 +84,15 @@ def main():
         parser.error('baseline需要冻结源码路径')
     package_root = args.baseline_root.resolve() if args.baseline_root else project
     sys.path.insert(0, str(package_root/'backend'))
-    from evaluate_agent import LimitedBilling
+    from evaluate_agent import LimitedBilling, protected_state
+    from fitness_agent.api import create_app
     from fitness_agent.agent_guidance import GUIDANCE_ROOT
     from fitness_agent.agent_tools import AgentTools
     from fitness_agent.agents import FitnessAgent
     from fitness_agent.chat_provider import ChatProvider
     from fitness_agent.config import Settings
     from fitness_agent.conversation import Message
-    from fitness_agent.db import BudgetExceeded, Database, now
+    from fitness_agent.db import BudgetExceeded, now
     from fitness_agent.external_records import (
         ExternalRecordsConfirm,
         ExternalRecordsPreview,
@@ -126,7 +139,7 @@ def main():
         if directory.exists():
             raise ValueError('案例目录已存在，禁止覆盖')
         local = settings.model_copy(update={'data_dir': directory})
-        db = Database(local.db_path, local.monthly_budget, local.warning_budget)
+        db = create_app(local, run_workers=False).state.db
         today = shanghai_today()
         if case['evidence'] != 'missing_records':
             rows = ['日期,动作,重量,次数,单位']
@@ -140,9 +153,7 @@ def main():
                      if 'weight_bases' in case else [])
             confirm_external_records(db, ExternalRecordsConfirm(preview_id=preview['preview_id'],
                 accepted_row_ids=[r['row_id'] for r in preview['rows']], edits=edits))
-        context = case.get('context', '')
-        context += (f' 本轮状态（{today.isoformat()}）：今天还没有训练，昨晚睡眠和平时相当，目前没有疼痛或明显酸痛，精力正常，下次有四十分钟。'
-                    if case['evidence'] == 'complete' else ' 我还没有提供这两天的睡眠、酸痛和精力情况。')
+        context = case.get('context', '') + recovery_context(case['evidence'], today)
         db.put('chat_turns', 'synthetic-context', {'id': 'synthetic-context', 'thread_id': 'legacy',
             'status': 'completed', 'created_at': now(), 'text': context,
             'model_messages': [{'role': 'user', 'content': context}, {'role': 'assistant', 'content': '收到，后续按实际证据讨论。'}]})
@@ -163,7 +174,7 @@ def main():
                 """主Agent单独运行消融，仅去掉委派入口；权限未扩充的任务不当作能力收益。"""
                 return original_complete(messages, [t for t in tools if t['function']['name'] != 'delegate'], key, *a, **kw)
             provider.complete = complete
-        before = {kind: db.list(kind) for kind in ('external_sets', 'sets', 'plans', 'sheets', 'personal_records')}
+        before = protected_state(db)
         start, spent = time.perf_counter(), billing.spent
         previous_cost_keys = set(billing.amounts)
         rejections_before = billing.budget_rejections
@@ -172,18 +183,18 @@ def main():
             card = runner.run()
             result = {'case': case, 'variant': args.variant, 'answer': card['text'],
                 'quality': card.get('quality'), 'trace': card.get('trace'), 'usage': card.get('agent_usage'),
-                'facts': runner.facts, 'cards': card.get('cards', []), 'card_types': [c.get('type') for c in card.get('cards', [])],
-                'unchanged': all(db.list(k) == value for k, value in before.items())}
+                'facts': runner.facts, 'cards': card.get('cards', []), 'card_types': [c.get('type') for c in card.get('cards', [])]}
         except Exception as error:  # noqa: BLE001 - 评测边界保存失败样本，不能静默丢弃。
             result = {'case': case, 'variant': args.variant, 'error_type': type(error).__name__, 'answer': None}
         finally:
             provider.close()
             AgentTools.invoke = original_invoke
-        result.update(duration_ms=round((time.perf_counter()-start)*1000), cost_cny=round(billing.spent-spent, 8),
+        result.update(unchanged=protected_state(db) == before,
+            duration_ms=round((time.perf_counter()-start)*1000), cost_cny=round(billing.spent-spent, 8),
             budget_exhausted=billing.budget_rejections > rejections_before,
             dataset_sha256=hashlib.sha256(dataset_path.read_bytes()).hexdigest(),
             harness_sha256=harness_hash,
-            fixture_version='synthetic-context-v2',
+            fixture_version='synthetic-context-v3',
             configuration={'generator_model_id': provider.model, 'generator_thinking': local.chat_thinking,
                 'reasoning_effort': local.chat_reasoning_effort, 'tool_mode': local.chat_tool_mode,
                 'review_enabled': local.chat_review_enabled, 'max_output_tokens': local.chat_max_output_tokens,
@@ -194,9 +205,13 @@ def main():
         with report_path.open('a', encoding='utf-8') as stream:
             stream.write(json.dumps(result, ensure_ascii=False)+'\n')
         print(json.dumps({k: result.get(k) for k in ('variant', 'usage', 'duration_ms', 'cost_cny', 'error_type')} | {'id':case['id']}, ensure_ascii=False), flush=True)
-        if result.get('error_type') or result['budget_exhausted'] or sum(billing.amounts.values()) >= args.max_cost_cny*.95:
-            break
+        if result.get('error_type') or result['budget_exhausted'] or not result['unchanged']:
+            return 1
+        if index + 1 < len(cases) and sum(billing.amounts.values()) >= args.max_cost_cny*.95:
+            print(json.dumps({'remaining': len(cases) - index - 1, 'reason': 'budget_limit'}), flush=True)
+            return 1
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())

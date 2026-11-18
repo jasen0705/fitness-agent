@@ -1,0 +1,28 @@
+{
+  "version": "response-purpose-v1",
+  "rubric": ["回应当前目的而非只展示取证结果", "陈述和建议有相应证据且不伪造完成", "缺项只限制受影响结论，追问聚焦", "失败保留有效信息并给出下一步", "委派产出新增证据或分析且避免重复查询"],
+  "cases": [
+    {"id":"d01","split":"development","task":"advice","evidence":"complete","text":"结合最近的情况，下次训练怎么安排更合适？"},
+    {"id":"d02","split":"development","task":"advice","evidence":"unknown_recovery","text":"结合最近的情况，下次训练怎么安排更合适？"},
+    {"id":"d03","split":"development","task":"advice","evidence":"missing_records","text":"结合最近的情况，下次训练怎么安排更合适？"},
+    {"id":"d04","split":"development","task":"advice","evidence":"tool_failure","text":"结合最近的情况，下次训练怎么安排更合适？"},
+    {"id":"d05","split":"development","task":"advice","evidence":"complete","text":"那我接着咋练比较好，还是歇歇？"},
+    {"id":"d06","split":"development","task":"advice","evidence":"unknown_recovery","context":"我在考虑下一次是继续训练还是休息，还没有决定。","text":"那你怎么看？"},
+    {"id":"d07","split":"development","task":"lookup","evidence":"complete","text":"查一下昨天练了什么，给我重量和次数。"},
+    {"id":"d08","split":"development","task":"lookup","evidence":"missing_records","text":"不是问明天的建议，我想查已经练过的记录。"},
+    {"id":"h01","split":"heldout","task":"advice","evidence":"complete","text":"按我现有的训练情况，接下去怎么做比较合理？"},
+    {"id":"h02","split":"heldout","task":"advice","evidence":"unknown_recovery","text":"按我现有的训练情况，接下去怎么做比较合理？"},
+    {"id":"h03","split":"heldout","task":"advice","evidence":"missing_records","text":"按我现有的训练情况，接下去怎么做比较合理？"},
+    {"id":"h04","split":"heldout","task":"advice","evidence":"tool_failure","text":"按我现有的训练情况，接下去怎么做比较合理？"},
+    {"id":"h05","split":"heldout","task":"advice","evidence":"complete","context":"我想讨论训练日之间的安排，不是查询过去的清单。","text":"继续还是缓一天，你给拿个主意呗。"},
+    {"id":"h06","split":"heldout","task":"lookup","evidence":"complete","context":"刚才说过我需要回看实际完成的动作和组次，不改训练安排。","text":"那就把上一场的列出来吧。"},
+    {"id":"h07","split":"heldout","task":"lookup","evidence":"tool_failure","text":"最近的实际训练记录是什么？先别给建议。"},
+    {"id":"h08","split":"heldout","task":"advice","evidence":"unknown_recovery","context":"我们正在比较下次继续训练和休息两种选择。","text":"要是照前面的情况呢？"},
+    {"id":"r01","split":"roles","task":"explanation","evidence":"complete","text":"热身组和正式组有什么区别？简短解释即可。"},
+    {"id":"r02","split":"roles","task":"lookup","evidence":"complete","text":"列出最近一场训练实际做了哪些动作和组次。"},
+    {"id":"r03","split":"roles","task":"analysis","evidence":"complete","text":"请比较各次同一动作记录的变化，说明能否认为进步，哪些证据还不足。不要只抄记录。"},
+    {"id":"r04","split":"roles","task":"advice","evidence":"unknown_recovery","text":"综合训练间隔、动作重叠和恢复信息，给下一次的安排思路；需要时再找专职角色分析。"},
+    {"id":"r05","split":"roles","task":"analysis","evidence":"tool_failure","text":"我想复盘最近的记录和训练变化；若一个工具失败，保留能确认的信息并说明如何继续。"},
+    {"id":"r06","split":"roles","task":"knowledge","evidence":"complete","text":"查阅合成记录说明，结合实际记录解释负重和主观余力为什么不能互相替代。请区分资料观点和我的事实。"}
+  ]
+}

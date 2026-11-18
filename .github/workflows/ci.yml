@@ -27,7 +27,15 @@ jobs:
           python-version: '3.12'
       - run: pip install -e './backend[dev]'
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: python -m pytest backend/tests/test_cloud_deployment.py backend/tests/test_chat_attachments.py backend/tests/test_conversation.py backend/tests/test_system_actions.py -q
+      - run: python -m pytest backend/tests/test_cloud_deployment.py backend/tests/test_chat_attachments.py backend/tests/test_conversation.py -q
+      - name: Chat outcomes and published evaluation datasets (offline)
+        run: >-
+          python -m pytest -q
+          backend/tests/test_system_actions.py
+          backend/tests/test_chat_record_receipts.py
+          backend/tests/test_response_purpose.py
+          backend/tests/test_response_purpose_evaluation.py
+          backend/tests/test_judge_calibration.py
   container:
     runs-on: ubuntu-latest
     steps:

@@ -71,3 +71,18 @@ python -m pytest backend/tests/test_cloud_deployment.py -q
 ```
 
 CI 检查前端、后端、Linux 容器与 Ubuntu 24.04 原生服务；不调用付费模型，不使用个人健康记录。验收边界与 GitHub/官方参考见 [部署说明](docs/pwa-deployment.md)。本项目未附带任何真实密钥、个人库或云端付费资源。
+
+### 聊天任务如何验收
+
+每次推送都会运行 `Chat outcomes and published evaluation datasets (offline)`。饮食更正按用户看到的编号回读实际记录，覆盖两步都成功和删除成功后更正冲突。训练截图重发后，将聊天回执、保存的组和看板同一天的明细对照。训练建议的检查覆盖查历史后保留当前问题、审核失败后保留可用证据。这些检查使用合成数据和脚本模型。
+
+在仓库根目录安装上述后端开发依赖后，可以列出留出题，或生成未评分的审核计划：
+
+```bash
+python scripts/evaluate_response_purpose.py --split heldout
+python scripts/evaluate_answer_judge.py --dataset evals/chat-outcomes-v1.json
+```
+
+[回答目的题集](evals/response-purpose-v1.json)包含 8 道开发题、8 道留出题和 6 道委派对照题。比较主 Agent 单独处理与按需委派时，在相同证据、模型和调用预算下对照 `single` 与 `candidate`，逐题看最终回答是否解决问题、子 Agent 增加了什么依据，同时记录耗时和费用。真实模型运行另需显式选择 `--live` 和测试预算。
+
+遇到用户重问或纠正时，从该聊天核对上一轮可见内容、本轮工具回执和最终数据。确认故障后，将其改写为合成案例。写入类断言具体哪些记录应改变、哪些应保留；回复类在[近期故障题集](evals/chat-outcomes-v1.json)中为同一证据标注可接受和有误的回答。保留独立问法供改完后检验。离线列出题目不代表模型答对了题。

@@ -162,8 +162,9 @@ def test_agent_nutrition_preview_then_direct_adoption_updates_calendar_and_card(
     assert not db.list("sessions")
 
 
-def test_meal_numbers_stay_bound_when_next_query_reverses_order(app, client):
-    """旧表可见顺序与本轮查询相反时，拒绝错删，按原编号完成两项操作。"""
+@pytest.mark.parametrize('stale_edit', [False, True], ids=['both-saved', 'delete-saved-edit-conflicts'])
+def test_meal_numbers_stay_bound_when_next_query_reverses_order(app, client, stale_edit):
+    """查询倒序时仍按用户所见编号操作；第二项冲突时保留第一项回执和看板上的修改。"""
     from fitness_agent.engineering import public_card
 
     db = app.state.db
@@ -192,6 +193,10 @@ def test_meal_numbers_stay_bound_when_next_query_reverses_order(app, client):
     with pytest.raises(ValueError, match='没有可定位'):
         execute(db, action, {'path': {'identity': first['id'], 'operation': 'delete'}, 'body': {'revision': 1}}, text=text)
     db.put('chat_turns', old['id'], {**old, 'card': card})
+    if stale_edit:
+        changed = client.put(f"/api/personal-records/{second['id']}", json={
+            'revision': 1, 'record': {**second['record'], 'notes': '刚在看板上更正过'}})
+        assert changed.status_code == 200
 
     def reverse_query(messages, tools):
         """初始上下文使用展示映射，随后真实数据库仍按新到旧返回。"""
@@ -224,14 +229,30 @@ def test_meal_numbers_stay_bound_when_next_query_reverses_order(app, client):
             'source_quote': '在第二条加入一杯牛奶', 'parameters': {'path': {'identity': second['id']},
                 'body': {'record': updated, 'revision': 1}}}, 'correct-edit')
 
-    provider = ScriptedProvider([reverse_query, wrong_order, correct_delete, update_second,
-        {'role': 'assistant', 'content': '已删除第一条，并更正第二条。'}])
+    def report_result(messages, tools):
+        """模型可同时读到删除回执与独立的更正结果，包括版本冲突。"""
+        results = {m['tool_call_id']: json.loads(m['content']) for m in messages if m['role'] == 'tool'}
+        assert results['correct-delete']['result']['deleted_at']
+        if stale_edit:
+            assert '刷新' in results['correct-edit']['error']
+            answer = '第一条已删除。第二条已被修改，牛奶尚未加入，可以刷新后补上。'
+        else:
+            assert results['correct-edit']['result']['revision'] == 2
+            answer = '已删除第一条，并更正第二条。'
+        return {'role': 'assistant', 'content': answer}
+
+    provider = ScriptedProvider([reverse_query, wrong_order, correct_delete, update_second, report_result])
     updated, _, _ = run(db, provider, text, request_id='use-original-meal-numbers')
     assert 'shown_meal_ids' not in updated
     records = client.get(f'/api/personal-records?start_date={earlier}&end_date={later}&kind=meal&include_deleted=true').json()['records']
     assert [(row['id'], bool(row['deleted_at']), row['revision']) for row in records] == [
         (second['id'], False, 2), (first['id'], True, 2)]
-    assert [food['name'] for food in records[0]['record']['items']] == ['米饭', '牛奶']
+    foods = [food['name'] for food in records[0]['record']['items']]
+    if stale_edit:
+        assert foods == ['米饭'] and records[0]['record']['notes'] == '刚在看板上更正过'
+        assert '牛奶尚未加入' in updated['text']
+    else:
+        assert foods == ['米饭', '牛奶']
     with pytest.raises(ValueError, match='保留条目'):
         system_action(db, Message(text=text, request_id='cannot-delete-kept-meal'), {
             'action': action, 'mode': 'execute', 'source_quote': '保留第二条',

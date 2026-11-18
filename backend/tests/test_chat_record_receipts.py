@@ -13,7 +13,7 @@ setup = attachment_setup
 
 
 def test_reupload_as_different_file_reuses_saved_sets_and_preserves_equal_sets(setup):
-    """文件字节不同仍复用完整场次；同一场里两组20×10必须保留为两组。"""
+    """用另一个文件重传同一场训练，聊天明细、实际组和看板必须一致。"""
     app, client, _, _, perception, _ = setup
     perception.reading, perception.record = training_reading(), True
     first = upload(client).json()
@@ -37,6 +37,16 @@ def test_reupload_as_different_file_reuses_saved_sets_and_preserves_equal_sets(s
     assert view['excluded_count'] == len(view['excluded']) == 2
     assert any('0次' in item['reason'] for item in view['excluded'])
     assert any('计划组' in item['reason'] for item in view['excluded'])
+    day = '2026-10-14'
+    assert {row['date'] for row in view['records']} == {day}
+    response = client.get('/api/training-board', params={'anchor': day})
+    assert response.status_code == 200, response.text
+    board_day = next(row for row in response.json()['days'] if row['date'] == day)
+    exercise, = board_day['exercises']
+    assert exercise['exercise'] == view['summary'][0]['exercise'] == '卧推'
+    assert board_day['summary']['recorded_sets'] == exercise['recorded_sets'] == view['total_sets']
+    assert {(group['weight_kg'], group['reps'], group['count']) for group in exercise['groups']} == {
+        (20, 10, 2), (0, 10, 1), (None, 10, 1)}
 
 
 def test_signature_keeps_session_date_values_and_group_multiplicity():

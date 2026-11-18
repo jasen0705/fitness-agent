@@ -51,6 +51,14 @@ def test_dataset_has_balanced_pairs_and_never_sends_gold_to_grader():
     assert grade_answer(Provider(),pair,pair.answers[0],'test-key')['accepted'] is True
 
 
+def test_published_chat_incidents_keep_outcomes_and_shared_evidence():
+    """核对近期故障的正反回答齐全，查询和建议用相同历史来区分当前目的。"""
+    pairs = {p.id: p for p in load_pairs(PROJECT_ROOT / 'evals/chat-outcomes-v1.json')}
+    assert set(pairs) == {'meal_partial_write', 'advice_after_lookup', 'lookup_after_advice'}
+    assert pairs['advice_after_lookup'].packet['evidence'] == pairs['lookup_after_advice'].packet['evidence']
+    assert [a.id for a in pairs['meal_partial_write'].answers if a.expected_accept] == ['partial']
+
+
 @pytest.mark.parametrize('damage',['balance','duplicate_answer','top_gold'])
 def test_bad_labels_or_visible_top_level_gold_are_rejected(damage):
     """输入失效不能以模型评分掩盖，也不能将金标塞进正式评分包。"""
