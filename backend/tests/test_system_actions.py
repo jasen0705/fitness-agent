@@ -162,6 +162,82 @@ def test_agent_nutrition_preview_then_direct_adoption_updates_calendar_and_card(
     assert not db.list("sessions")
 
 
+def test_meal_numbers_stay_bound_when_next_query_reverses_order(app, client):
+    """旧表可见顺序与本轮查询相反时，拒绝错删，按原编号完成两项操作。"""
+    from fitness_agent.engineering import public_card
+
+    db = app.state.db
+    earlier, later = '2026-01-03', '2026-01-04'
+    first = execute(db, 'POST /api/personal-records', {'body': {'record': {'kind': 'meal', 'meal': 'breakfast',
+        'event_date': earlier, 'items': [{'name': '燕麦'}]}}}, request='numbered-meal-1')['result']
+    second = execute(db, 'POST /api/personal-records', {'body': {'record': {'kind': 'meal', 'meal': 'lunch',
+        'event_date': later, 'items': [{'name': '米饭'}]}}}, request='numbered-meal-2')['result']
+    provider = ScriptedProvider([
+        call('get_personal_records', {'start_date': earlier, 'end_date': earlier, 'kinds': ['meal']}, 'read-first'),
+        call('get_personal_records', {'start_date': later, 'end_date': later, 'kinds': ['meal']}, 'read-second'),
+        {'role': 'assistant', 'content': '这两天各有一条饮食记录。'},
+    ])
+    card, _, snapshots = run(db, provider, '查这两天的饮食', request_id='first-numbered-table')
+    assert f'第 1 条 | {earlier} | 早餐 | 燕麦' in card['text']
+    assert f'第 2 条 | {later} | 午餐 | 米饭' in card['text']
+    assert card['shown_meal_ids'] == [first['id'], second['id']]
+    assert 'shown_meal_ids' not in public_card(card)
+    text = '第一条删除，保留第二条，在第二条加入一杯牛奶'
+    action = 'POST /api/personal-records/{identity}/{operation}'
+
+    # 旧回答纵使有一张手写表，也没有可验证的编号绑定。
+    old = {'id': 'first-numbered-table', 'status': 'completed', 'created_at': now(),
+           'text': '查这两天的饮食', 'card': public_card(card), 'model_messages': snapshots[-1]}
+    db.put('chat_turns', old['id'], old)
+    with pytest.raises(ValueError, match='没有可定位'):
+        execute(db, action, {'path': {'identity': first['id'], 'operation': 'delete'}, 'body': {'revision': 1}}, text=text)
+    db.put('chat_turns', old['id'], {**old, 'card': card})
+
+    def reverse_query(messages, tools):
+        """初始上下文使用展示映射，随后真实数据库仍按新到旧返回。"""
+        current = next(json.loads(m['content'])['current_state'] for m in messages
+                       if m['role'] == 'user' and m['content'].startswith('{"current_state"'))
+        assert [row['id'] for row in current['shown_meal_numbers']] == [first['id'], second['id']]
+        return call('get_personal_records', {'start_date': earlier, 'end_date': later, 'kinds': ['meal']}, 'read-reversed')
+
+    def deletion(identity, call_id):
+        """删除引用第一条的原话。"""
+        return call('system_action', {'action': action, 'mode': 'execute', 'source_quote': '第一条删除',
+            'parameters': {'path': {'identity': identity, 'operation': 'delete'}, 'body': {'revision': 1}}}, call_id)
+
+    def wrong_order(messages, tools):
+        """复现模型沿用查询顺序选错对象。"""
+        assert [row['id'] for row in json.loads(messages[-1]['content'])['records']] == [second['id'], first['id']]
+        return deletion(second['id'], 'wrong-delete')
+
+    def correct_delete(messages, tools):
+        """工具拒绝错误目标后可重试正确编号。"""
+        assert '与上次显示的记录不一致' in json.loads(messages[-1]['content'])['error']
+        return deletion(first['id'], 'correct-delete')
+
+    def update_second(messages, tools):
+        """第一条删除后，原第二条保持第二号。"""
+        assert json.loads(messages[-1]['content'])['result']['id'] == first['id']
+        updated = deepcopy(second['record'])
+        updated['items'].append({'name': '牛奶', 'portion_description': '一杯'})
+        return call('system_action', {'action': 'PUT /api/personal-records/{identity}', 'mode': 'execute',
+            'source_quote': '在第二条加入一杯牛奶', 'parameters': {'path': {'identity': second['id']},
+                'body': {'record': updated, 'revision': 1}}}, 'correct-edit')
+
+    provider = ScriptedProvider([reverse_query, wrong_order, correct_delete, update_second,
+        {'role': 'assistant', 'content': '已删除第一条，并更正第二条。'}])
+    updated, _, _ = run(db, provider, text, request_id='use-original-meal-numbers')
+    assert 'shown_meal_ids' not in updated
+    records = client.get(f'/api/personal-records?start_date={earlier}&end_date={later}&kind=meal&include_deleted=true').json()['records']
+    assert [(row['id'], bool(row['deleted_at']), row['revision']) for row in records] == [
+        (second['id'], False, 2), (first['id'], True, 2)]
+    assert [food['name'] for food in records[0]['record']['items']] == ['米饭', '牛奶']
+    with pytest.raises(ValueError, match='保留条目'):
+        system_action(db, Message(text=text, request_id='cannot-delete-kept-meal'), {
+            'action': action, 'mode': 'execute', 'source_quote': '保留第二条',
+            'parameters': {'path': {'identity': second['id'], 'operation': 'delete'}, 'body': {'revision': 2}}})
+
+
 def test_memory_can_be_activated_and_revoked_without_manual_confirmation(app):
     """原话保存仍校验来源，激活和撤销现在由 Agent 完成。"""
     db = app.state.db

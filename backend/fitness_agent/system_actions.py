@@ -162,6 +162,10 @@ def system_action(db, message, args):
         if previous["business_version"] != business_version(db):
             raise ValueError("该操作已经执行，之后数据已有变化；请查询当前状态，不重复写入")
         return previous
+    if write:
+        from .chat_meals import validate_meal_position
+
+        validate_meal_position(db, message, action, parameters, args.source_quote)
     result = invoke_action(routes[action], parameters, identity, args.source_quote)
     receipt = {"action": action, "status": "succeeded", "write": write, "result": result}
     if write:

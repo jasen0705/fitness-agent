@@ -118,6 +118,15 @@ class FitnessAgent:
             refs = active_meal_refs(self.db, dict.fromkeys(reversed(saved_ids)))
             if refs:
                 context['recent_meal_refs'] = refs
+        from .chat_meals import shown_meal_ids
+
+        shown = shown_meal_ids(self.history_candidates)
+        if shown:
+            from .personal_records import active_meal_refs
+
+            refs = {row['id']: row for row in active_meal_refs(self.db, shown, limit=len(shown))}
+            context['shown_meal_numbers'] = [{'number': number, **refs[identity]} if identity in refs
+                else {'number': number, 'unavailable': True} for number, identity in enumerate(shown, start=1)]
         sheet_ids, proposal_ids, calls = [], [], {}
         private_training_ids, private_sheet_ids = set(), set()
         from .training_calendar import schedule_proposal
@@ -296,7 +305,11 @@ class FitnessAgent:
         from .agent_runtime import AgentRuntime
 
         answer = AgentRuntime(self).invoke(messages)
-        return {"type": "answer", "text": answer, "cards": self.tools.cards,
+        from .chat_meals import numbered_meal_table
+
+        table, shown_ids = numbered_meal_table(self.facts) if self.quality['status'] not in {'blocked', 'unverified'} else ('', [])
+        return {"type": "answer", "text": f'{answer}\n\n{table}' if table else answer, "cards": self.tools.cards,
+                **({'shown_meal_ids': shown_ids} if shown_ids else {}),
                 "response_incomplete": self.quality['status'] in {'blocked', 'unverified'},
                 "agent_usage": {"model_calls": self.calls, "tool_calls": self.tool_count, "delegations": self.delegate_count},
                 "quality": self.quality, "trace": self.trace, "context_manifest": self.context_manifest}

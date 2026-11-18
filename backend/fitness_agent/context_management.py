@@ -7,7 +7,7 @@ from .chat_threads import context_key
 from .db import encode, now
 from .response_contracts import DECLARATION, declared_fields
 
-CONTEXT_VERSION = "context-v14"
+CONTEXT_VERSION = "context-v15"
 # shortcut: 自动候选限最近40轮，更早资料需按来源检索，不宣称无限记忆。
 HISTORY_LIMIT = 40
 PERSONAL_TOOLS = frozenset({"get_longitudinal_context", "get_personal_records", "get_personal_record_proposal", "get_body_constraints", "propose_personal_record", "get_profile", "search_evidence", "get_retrieval_source", "get_next_training", "propose_next_training", "get_nutrition_state", "get_nutrition_plan_proposal", "propose_nutrition_plan"})
@@ -176,6 +176,7 @@ def project_turn(turn):
             "source_version": fingerprint({"version": CONTEXT_VERSION, "turn": turn}),
             "private_projection": private, "invalidated_tools": sorted(names & MUTABLE_TOOLS),
             "attachment_ref": attachment_ref,
+            "shown_meal_ids": (turn.get('card') or {}).get('shown_meal_ids', []),
             "saved_personal_record_ids": saved_personal_records,
             "personal_proposal_ids": proposal_ids, "nutrition_proposal_ids": nutrition_ids, "retrieval_sources": locators,
             "schedule_proposal_ids": schedule_ids, "schedule_sheet_ids": schedule_sheets,

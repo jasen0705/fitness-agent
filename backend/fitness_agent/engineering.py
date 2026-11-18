@@ -20,7 +20,7 @@ from .models import StrictModel
 from .retrieval import EvidenceQuery
 
 ROLES = {'coordinator', 'knowledge', 'history', 'training', 'nutrition', 'body', 'reviewer'}
-INTERNAL = {'trace', 'execution_trace', 'context_manifest', 'model_messages', 'messages', 'reasoning_content', 'agent_usage'}
+INTERNAL = {'trace', 'execution_trace', 'context_manifest', 'model_messages', 'messages', 'reasoning_content', 'agent_usage', 'shown_meal_ids'}
 ARGUMENT_FIELDS = {'id', 'revision', 'query', 'start_date', 'end_date', 'collections', 'limit', 'operation', 'agent',
                    'name', 'exercise', 'variant', 'equipment', 'body_part', 'scope', 'source_id', 'source_version',
                    'include_body_status', 'weight_kg', 'reps', 'sets', 'tools', 'names', 'session_id', 'sheet_id', 'target', 'turn_id'}
