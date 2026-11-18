@@ -111,6 +111,13 @@ class FitnessAgent:
         attachment_refs = [group['attachment_ref'] for group in self.history_candidates if group.get('attachment_ref')]
         if attachment_refs:
             context['attachment_refs'] = attachment_refs[-10:]
+        saved_ids = [identity for group in self.history_candidates for identity in group.get('saved_personal_record_ids', [])]
+        if saved_ids:
+            from .personal_records import active_meal_refs
+
+            refs = active_meal_refs(self.db, dict.fromkeys(reversed(saved_ids)))
+            if refs:
+                context['recent_meal_refs'] = refs
         sheet_ids, proposal_ids, calls = [], [], {}
         private_training_ids, private_sheet_ids = set(), set()
         from .training_calendar import schedule_proposal

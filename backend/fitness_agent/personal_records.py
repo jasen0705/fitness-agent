@@ -183,6 +183,21 @@ def _row(conn, identity):
     return row
 
 
+def active_meal_refs(db, identities):
+    """从本主题成功回执中刷新餐次定位，过滤已撤权、删除或不存在的记录。"""
+    refs = []
+    with db.connect() as conn:
+        for identity in identities:
+            row = conn.execute("SELECT id,event_date,revision,json_extract(payload,'$.meal') AS meal "
+                               "FROM personal_records WHERE owner_id=? AND id=? AND kind='meal' AND deleted_at IS NULL "
+                               "AND json_extract(payload,'$.use_for_planning')=1", (LOCAL_OWNER, identity)).fetchone()
+            if row is not None:
+                refs.append(dict(row))
+                if len(refs) == 3:
+                    break
+    return refs
+
+
 def _create(conn, body):
     """同一幂等请求只生成一条事实；修订后重试原请求仍返回当前版本。"""
     payload = body.record.model_dump(mode="json")

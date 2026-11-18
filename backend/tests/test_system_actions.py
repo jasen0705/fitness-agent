@@ -12,6 +12,7 @@ from fitness_agent.agent_harness import AgentHarness
 from fitness_agent.agent_runtime import AgentRuntime
 from fitness_agent.agent_tools import AgentTools
 from fitness_agent.conversation import Message
+from fitness_agent.db import now
 from fitness_agent.system_actions import business_version, describe_action, system_action
 
 TEXT = "保存、更正、采用、删除并恢复这些合成记录"
@@ -66,6 +67,82 @@ def test_agent_creates_edits_deletes_restores_actual_record_without_click(client
         {"path": {"identity": identity, "operation": "restore"}, "body": {"revision": 3}})
     assert restored["result"]["deleted_at"] is None and restored["result"]["revision"] == 4
     assert len(client.get(f"/api/personal-records/{identity}/revisions").json()["revisions"]) == 3
+
+
+def test_followup_corrects_saved_meal_using_real_receipt_and_latest_version(app, client):
+    """连续对话从旧回执定位餐次，读取新版本后更正原条目，保留其他食物与来源。"""
+    from fitness_agent.agents import FitnessAgent
+
+    db = app.state.db
+    first = '我吃了燕麦和牛奶，先帮我记一下'
+    day = '2026-11-18'
+    meal = {'kind': 'meal', 'event_date': day, 'meal': 'breakfast',
+            'items': [{'name': '燕麦', 'grams': 40}, {'name': '牛奶', 'grams': None}],
+            'use_for_planning': True}
+    args = {'action': 'POST /api/personal-records', 'mode': 'execute',
+            'parameters': {'body': {'record': meal}}, 'source_quote': first}
+    provider = ScriptedProvider([call('system_action', args), {'role': 'assistant', 'content': '已保存。'}])
+    card, _, snapshots = run(db, provider, first, request_id='synthetic-original-breakfast')
+    db.put('chat_turns', 'synthetic-original-breakfast', {'id': 'synthetic-original-breakfast', 'text': first,
+        'status': 'completed', 'created_at': now(), 'card': card, 'model_messages': snapshots[-1]})
+    original = db.list('agent_system_actions')[0]['result']
+    identity = original['id']
+    # 模拟用户已通过看板改过记录，后续只使用当前版本，不能照抄历史回执。
+    edited = client.put(f'/api/personal-records/{identity}', json={
+        'revision': 1, 'record': {**original['record'], 'notes': '用户页面备注'}})
+    assert edited.status_code == 200
+    text = '刚才那顿的奶是250克，算进中介原来那条'
+
+    def read_current(messages, tools):
+        """真实模型输入只携带餐次定位，偏好与食物细节需要按需读取。"""
+        current = next(json.loads(m['content'])['current_state'] for m in messages
+                       if m['role'] == 'user' and m['content'].startswith('{"current_state"'))
+        assert current['recent_meal_refs'] == [{'id': identity, 'event_date': day, 'revision': 2, 'meal': 'breakfast'}]
+        assert all(first not in m.get('content', '') and '用户页面备注' not in m.get('content', '') for m in messages)
+        return call('get_personal_records', {'start_date': day, 'end_date': day, 'kinds': ['meal']}, 'read-breakfast')
+
+    parameters = {}
+
+    def edit_current(messages, tools):
+        """按真实查询结果构建修改，复现故障使用的具体路径及误改引用。"""
+        row, = json.loads(messages[-1]['content'])['records']
+        row['record']['items'][1]['grams'] = 250
+        parameters.update(body={'revision': row['revision'], 'record': row['record']})
+        return call('system_action', {'action': f'PUT /api/personal-records/{identity}', 'mode': 'execute',
+            'parameters': parameters, 'source_quote': '刚才那顿的奶是250克，算进原来那条'}, 'bad-quote')
+
+    def retry(messages, tools):
+        """引用拦截给出可继续的动作，复制本轮原话后仍能在原轮完成。"""
+        assert '逐字复制' in json.loads(messages[-1]['content'])['error']
+        return call('system_action', {'action': f'PUT /api/personal-records/{identity}', 'mode': 'execute',
+            'parameters': parameters, 'source_quote': '刚才那顿的奶是250克'}, 'correct-quote')
+
+    def confirm(messages, tools):
+        """实际写入完成后才可回报，更正不能出现第二条餐次。"""
+        result = json.loads(messages[-1]['content'])
+        assert result['action'] == 'PUT /api/personal-records/{identity}'
+        assert result['result']['id'] == identity and result['result']['revision'] == 3
+        return {'role': 'assistant', 'content': '已把原早餐的牛奶更正为250克。'}
+
+    followup = ScriptedProvider([read_current, edit_current, retry, confirm])
+    answer, _, _ = run(db, followup, text, request_id='synthetic-correct-breakfast')
+    assert '已把原早餐' in answer['text']
+    # 模板写法是同一次操作，即使携带已过期的原始revision也应复用成功回执。
+    receipt = execute(db, 'PUT /api/personal-records/{identity}', {**parameters, 'path': {'identity': identity}},
+                      request='synthetic-correct-breakfast', text=text)
+    assert receipt['result']['revision'] == 3
+    rows = client.get(f'/api/personal-records?start_date={day}&end_date={day}&kind=meal').json()['records']
+    saved, = rows
+    assert saved['source_text'] == first and saved['record']['notes'] == '用户页面备注'
+    assert [food['grams'] for food in saved['record']['items']] == [40, 250]
+    with pytest.raises(ValueError, match='不一致'):
+        execute(db, f'PUT /api/personal-records/{identity}', {**parameters, 'path': {'identity': 'another-id'}})
+    # 用户撤销建议权限后，历史回执也不能把编号和餐次重新带回模型。
+    revoked = client.put(f'/api/personal-records/{identity}', json={
+        'revision': 3, 'record': {**saved['record'], 'use_for_planning': False}})
+    assert revoked.status_code == 200
+    agent = FitnessAgent(followup, db, Message(text='刚才那顿', request_id='synthetic-private-later'), lambda *_: None)
+    assert 'recent_meal_refs' not in agent.current_context()
 
 
 def test_agent_nutrition_preview_then_direct_adoption_updates_calendar_and_card(app, client):

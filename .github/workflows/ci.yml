@@ -27,7 +27,7 @@ jobs:
           python-version: '3.12'
       - run: pip install -e './backend[dev]'
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: python -m pytest backend/tests/test_cloud_deployment.py backend/tests/test_chat_attachments.py backend/tests/test_conversation.py -q
+      - run: python -m pytest backend/tests/test_cloud_deployment.py backend/tests/test_chat_attachments.py backend/tests/test_conversation.py backend/tests/test_system_actions.py -q
   container:
     runs-on: ubuntu-latest
     steps:

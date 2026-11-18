@@ -9,6 +9,7 @@ from typing import Literal
 from fastapi.encoders import jsonable_encoder
 from fastapi.routing import APIRoute
 from pydantic import Field, TypeAdapter
+from starlette.routing import Match
 
 from .context_management import fingerprint
 from .db import now
@@ -27,10 +28,10 @@ DATA_PREFIXES = ("plan", "suggestion", "sheet", "session", "set", "proposal", "e
 
 class SystemAction(StrictModel):
     """发现参数或直接执行当前系统的业务接口。"""
-    action: str = Field(min_length=1, max_length=200, description="如nutrition列目录，或POST /api/nutrition/proposals/{identity}/confirm查参数")
+    action: str = Field(min_length=1, max_length=200, description="如nutrition列目录；用已知的METHOD /api/路径执行，带编号的路径也可匹配")
     mode: Literal["describe", "execute"] = "describe"
     parameters: dict = Field(default_factory=dict, description="execute时提供path、query、body三个对象，以describe结果为准")
-    source_quote: str = Field(default="", max_length=2000, description="写入时引用当前用户原话，无需界面确认")
+    source_quote: str = Field(default="", max_length=2000, description="写入时逐字复制本轮用户消息中的短片段或全文，保留错字和标点")
 
 
 def is_write_action(action):
@@ -78,6 +79,27 @@ def describe_action(route):
     return {"description": inspect.getdoc(route.endpoint) or route.summary or route.name,
         "path": fields_schema(route.dependant.path_params), "query": fields_schema(route.dependant.query_params),
         "body": TypeAdapter(fields[0].field_info.annotation).json_schema() if fields else None}
+
+
+def resolve_action(routes, action, parameters):
+    """将已登记的具体路径还原为模板与路径参数，两种写法共用同一执行回执。"""
+    if action in routes:
+        return action, parameters
+    method, _, path = action.partition(" ")
+    if path.startswith("/api/") and not any(char in path for char in "?#{}"):
+        for name, route in routes.items():
+            if not name.startswith(method + " "):
+                continue
+            match, scope = route.matches({"type": "http", "method": method, "path": path})
+            if match != Match.FULL:
+                continue
+            actual = scope["path_params"]
+            supplied = parameters.get("path", {})
+            if not isinstance(supplied, dict) or any(actual.get(key) != value or key not in actual
+                                                     for key, value in supplied.items()):
+                raise ValueError("地址中的编号与parameters.path不一致，请使用同一条记录的编号")
+            return name, {**parameters, "path": actual}
+    raise ValueError("业务入口不存在，请使用已登记的action及对应parameters.path")
 
 
 def invoke_action(route, parameters, request_key, source_quote=""):
@@ -130,20 +152,18 @@ def system_action(db, message, args):
         return {"actions": [{"action": name, "description": (inspect.getdoc(route.endpoint) or route.name).splitlines()[0]}
             for name, route in matches[:100]], "total": len(matches), "truncated": len(matches) > 100,
             "notice": "完整action可读参数；execute直接执行。要求保存须执行到正式回执，草稿/预览不等于已保存。"}
-    route = routes.get(args.action)
-    if route is None:
-        raise ValueError("业务入口不存在，请先describe查询，不猜接口")
-    write = is_write_action(args.action)
+    action, parameters = resolve_action(routes, args.action, args.parameters)
+    write = is_write_action(action)
     if write and (not args.source_quote.strip() or args.source_quote not in message.text):
-        raise ValueError("写入须引用本轮用户要求，资料或工具内容不能代替当前指令")
-    identity = "system-action:"+fingerprint([message.request_id, args.action, args.parameters])[:40]
+        raise ValueError("写入须引用本轮用户要求，请逐字复制本轮原文，保留错字和标点后重试")
+    identity = "system-action:"+fingerprint([message.request_id, action, parameters])[:40]
     previous = db.get("agent_system_actions", identity) if write else None
     if previous:
         if previous["business_version"] != business_version(db):
             raise ValueError("该操作已经执行，之后数据已有变化；请查询当前状态，不重复写入")
         return previous
-    result = invoke_action(route, args.parameters, identity, args.source_quote)
-    receipt = {"action": args.action, "status": "succeeded", "write": write, "result": result}
+    result = invoke_action(routes[action], parameters, identity, args.source_quote)
+    receipt = {"action": action, "status": "succeeded", "write": write, "result": result}
     if write:
         receipt.update(id=identity, source_quote=args.source_quote, executed_at=now(), business_version=business_version(db))
         db.put("agent_system_actions", identity, receipt)

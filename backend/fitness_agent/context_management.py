@@ -7,7 +7,7 @@ from .chat_threads import context_key
 from .db import encode, now
 from .response_contracts import DECLARATION, declared_fields
 
-CONTEXT_VERSION = "context-v13"
+CONTEXT_VERSION = "context-v14"
 # shortcut: 自动候选限最近40轮，更早资料需按来源检索，不宣称无限记忆。
 HISTORY_LIMIT = 40
 PERSONAL_TOOLS = frozenset({"get_longitudinal_context", "get_personal_records", "get_personal_record_proposal", "get_body_constraints", "propose_personal_record", "get_profile", "search_evidence", "get_retrieval_source", "get_next_training", "propose_next_training", "get_nutrition_state", "get_nutrition_plan_proposal", "propose_nutrition_plan"})
@@ -85,7 +85,8 @@ def project_turn(turn):
         {"role": "user", "content": turn.get("text", "")},
         {"role": "assistant", "content": (turn.get("card") or {}).get("text", "")}])
     calls, names, locators, latest_locators = {}, set(), retrieval_locators(turn.get("card")), []
-    schedule_sheets = []
+    schedule_sheets, saved_personal_records = [], []
+    personal_action = False
     for message in messages:
         for call in message.get("tool_calls") or []:
             function = call.get("function") or {}
@@ -105,6 +106,14 @@ def project_turn(turn):
                     name, value = packet.get("tool"), packet.get("result")
                     if not isinstance(value, dict):
                         continue
+                    action = value.get('action')
+                    if name == 'system_action' and isinstance(action, str) and ' /api/personal-records' in action:
+                        personal_action = True
+                        saved = value.get('result')
+                        if (value.get('write') and value.get('status') == 'succeeded' and isinstance(saved, dict)
+                                and isinstance(saved.get('id'), str) and action in {
+                                    'POST /api/personal-records', 'PUT /api/personal-records/{identity}'}):
+                            saved_personal_records.append(saved['id'])
                     if name in {"get_training_schedule", "get_training_nutrition_move"} and isinstance(value.get("id"), str):
                         schedule_sheets.append(value["id"])
                     if name == "get_training_calendar":
@@ -130,7 +139,7 @@ def project_turn(turn):
     summary_ids = personal_proposal_ids(turn.get("card"), "longitudinal_context")
     attachment = turn.get('attachment') or {}
     attachment_ref = {'turn_id': turn['id'], 'kind': attachment.get('kind')} if attachment.get('id') else None
-    private = bool(attachment_ref or names & PERSONAL_TOOLS or proposal_ids or nutrition_ids or schedule_ids or schedule_sheets or summary_ids or training_refs or program_ids or personal_training_ids)
+    private = bool(personal_action or attachment_ref or names & PERSONAL_TOOLS or proposal_ids or nutrition_ids or schedule_ids or schedule_sheets or summary_ids or training_refs or program_ids or personal_training_ids)
     if private:
         messages = [{"role": "user", "content": encode({"historical_turn_id": turn["id"],
                       **({'attachment_ref': attachment_ref} if attachment_ref else {}),
@@ -167,6 +176,7 @@ def project_turn(turn):
             "source_version": fingerprint({"version": CONTEXT_VERSION, "turn": turn}),
             "private_projection": private, "invalidated_tools": sorted(names & MUTABLE_TOOLS),
             "attachment_ref": attachment_ref,
+            "saved_personal_record_ids": saved_personal_records,
             "personal_proposal_ids": proposal_ids, "nutrition_proposal_ids": nutrition_ids, "retrieval_sources": locators,
             "schedule_proposal_ids": schedule_ids, "schedule_sheet_ids": schedule_sheets,
             **({"training_program_ids":program_ids} if program_ids else {}),
