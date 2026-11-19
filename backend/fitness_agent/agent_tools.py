@@ -248,9 +248,14 @@ READ_ONLY_TOOLS = READ_TOOLS | {"get_training_nutrition_move", "get_training_pro
 
 
 def tool_specs(names):
-    """转换原生工具说明，省去展示标题，保留字段名、业务说明及全部校验约束。"""
-    return [{"type": "function", "function": {"name": name, "description": CATALOG[name][1],
-             "parameters": compact_schema(CATALOG[name][0].model_json_schema())}} for name in sorted(names)]
+    """每个工具只展示一次用途，参数保留字段说明及全部校验约束。"""
+    specs = []
+    for name in sorted(names):
+        model, description = CATALOG[name]
+        parameters = compact_schema(model.model_json_schema())
+        parameters.pop("description", None)
+        specs.append({"type": "function", "function": {"name": name, "description": description, "parameters": parameters}})
+    return specs
 
 
 def report_numbers(text):
