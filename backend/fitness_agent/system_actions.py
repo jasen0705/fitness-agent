@@ -8,7 +8,7 @@ from typing import Literal
 
 from fastapi.encoders import jsonable_encoder
 from fastapi.routing import APIRoute
-from pydantic import Field, TypeAdapter
+from pydantic import Field, TypeAdapter, model_validator
 from starlette.routing import Match
 
 from .context_management import fingerprint
@@ -16,6 +16,7 @@ from .db import now
 from .models import StrictModel
 
 SYSTEM_TOOLS = frozenset({"system_action"})
+RECEIPT_TOOLS = SYSTEM_TOOLS | {"record_meal"}
 BUSINESS_ROOTS = frozenset({
     "plans", "suggestions", "sheets", "sessions", "proposals", "exercises", "profile", "memories",
     "nutrition", "personal-records", "personal-record-proposals", "personal-training", "training-calendar",
@@ -32,6 +33,31 @@ class SystemAction(StrictModel):
     mode: Literal["describe", "execute"] = "describe"
     parameters: dict = Field(default_factory=dict, description="execute时提供path、query、body三个对象，以describe结果为准")
     source_quote: str = Field(default="", max_length=2000, description="写入时逐字复制本轮用户消息中的短片段或全文，保留错字和标点")
+
+    @model_validator(mode="after")
+    def meal_envelope(self):
+        """同一新增餐次的两种外层写法都交给正式模型校验，冲突或未知字段保留报错。"""
+        if self.action != "POST /api/personal-records" or self.mode != "execute":
+            return self
+        params = dict(self.parameters)
+        body = params.get("body")
+        if not isinstance(body, dict):
+            return self
+        record = body.get("record", body)
+        if not isinstance(record, dict) or record.get("kind") != "meal":
+            return self
+        body = dict(body)
+        if "record" not in body:
+            envelope = {key: body.pop(key) for key in ("source_text", "request_id") if key in body}
+            body = {**envelope, "record": body}
+        if "source_text" in params:
+            if "source_text" in body and body["source_text"] != params["source_text"]:
+                raise ValueError("同一餐的来源文字不一致")
+            body["source_text"] = params.pop("source_text")
+        if params.get("path") == "/api/personal-records":
+            del params["path"]
+        self.parameters = {**params, "body": body}
+        return self
 
 
 def is_write_action(action):
@@ -167,7 +193,13 @@ def system_action(db, message, args):
         from .chat_meals import validate_meal_position
 
         validate_meal_position(db, message, action, parameters, args.source_quote)
-    result = invoke_action(routes[action], parameters, identity, args.source_quote)
+    request_key = identity
+    if action == "POST /api/personal-records" and isinstance(parameters.get("body"), dict):
+        record = parameters["body"].get("record")
+        if isinstance(record, dict) and record.get("kind") == "meal":
+            # 同一条消息的同日同餐共用入账编号，重试改了估值也不会重复累计。
+            request_key = "meal:" + fingerprint([message.request_id, record.get("event_date"), record.get("meal", "other")])
+    result = invoke_action(routes[action], parameters, request_key, args.source_quote)
     receipt = {"action": action, "status": "succeeded", "write": write, "result": result}
     if write:
         receipt.update(id=identity, source_quote=args.source_quote, executed_at=now(), business_version=business_version(db))

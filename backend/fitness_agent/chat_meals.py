@@ -4,6 +4,7 @@ import re
 from .chat_training_records import table_cell
 from .context_management import history_groups
 from .personal_records import LOCAL_OWNER, active_meal_refs
+from .system_actions import RECEIPT_TOOLS
 
 MEAL_LIST_LIMIT = 12
 MEALS = {"breakfast": "早餐", "lunch": "午餐", "dinner": "晚餐", "snack": "加餐", "other": "其他"}
@@ -15,7 +16,7 @@ KEEP_WORD = re.compile(r'(?:别|不要|不用|不|无需|不能)\s*(?:再\s*)?(?
 
 def numbered_meal_table(facts):
     """从本轮实际查询生成唯一编号表，正文与持久化顺序同时产生。"""
-    if any(fact['tool'] == 'system_action' and fact['result'].get('write') for fact in facts):
+    if any(fact['tool'] in RECEIPT_TOOLS and fact['result'].get('write') for fact in facts):
         return '', []
     records = {}
     for fact in facts:

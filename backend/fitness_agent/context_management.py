@@ -14,7 +14,7 @@ PERSONAL_TOOLS = frozenset({"get_longitudinal_context", "get_personal_records", 
 PERSONAL_TOOLS |= {"get_training_calendar", "get_training_schedule", "get_training_nutrition_move", "propose_training_schedule", "propose_training_nutrition_move", "get_training_schedule_proposal", "prepare_training_nutrition_move"}
 PERSONAL_TOOLS |= {"get_training_program", "propose_training_program", "prepare_program_training"}
 PERSONAL_TOOLS |= {"get_personal_training_context", "propose_personal_training", "get_personal_training_proposal"}
-PERSONAL_TOOLS |= {"read_chat_attachment"}
+PERSONAL_TOOLS |= {"read_chat_attachment", "record_meal"}
 MUTABLE_TOOLS = PERSONAL_TOOLS | {"get_memories", "get_history", "get_training_summary", "get_training_state",
                                 "get_training_sheet", "get_jobs", "propose_memory", "prepare_training",
                                 "propose_training_update", "propose_change", "propose_record"}
@@ -81,6 +81,8 @@ def training_proposal_refs(card):
 
 def project_turn(turn):
     """移除历史推理与过期观测，个人记录轮次不自动重放其原话、参数和旧分析。"""
+    from .system_actions import RECEIPT_TOOLS
+
     messages = deepcopy(turn.get("model_messages") or [
         {"role": "user", "content": turn.get("text", "")},
         {"role": "assistant", "content": (turn.get("card") or {}).get("text", "")}])
@@ -107,7 +109,7 @@ def project_turn(turn):
                     if not isinstance(value, dict):
                         continue
                     action = value.get('action')
-                    if name == 'system_action' and isinstance(action, str) and ' /api/personal-records' in action:
+                    if name in RECEIPT_TOOLS and isinstance(action, str) and ' /api/personal-records' in action:
                         personal_action = True
                         saved = value.get('result')
                         if (value.get('write') and value.get('status') == 'succeeded' and isinstance(saved, dict)

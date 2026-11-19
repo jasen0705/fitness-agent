@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from .agent_guidance import load_guidance, role_guidance
 from .agent_harness import AgentHarness, HarnessBlocked
 from .agent_tools import CATALOG, READ_ONLY_TOOLS, READ_TOOLS
+from .system_actions import RECEIPT_TOOLS
 from .agents import DELEGATE_SPEC, SPECIALISTS, Delegation, visible_stream_text
 from .answer_quality import parse_review, review_context_guidance, review_messages
 from .chat_threads import separate_title
@@ -198,7 +199,7 @@ class AgentRuntime:
         from .training_progression import assess_next_training, progression_observation
 
         writes = [(index, fact['result']) for index, fact in enumerate(state['facts'])
-            if fact['tool'] == 'system_action' and fact['result'].get('write') and fact['result'].get('status') == 'succeeded']
+            if fact['tool'] in RECEIPT_TOOLS and fact['result'].get('write') and fact['result'].get('status') == 'succeeded']
         checkpoint = state.get('current_state', {}).get('_business_write_checkpoint')
         if writes or checkpoint:
             from .system_actions import business_version
@@ -618,8 +619,10 @@ class AgentRuntime:
                     raise PersonalContextMismatch(query)
             from .system_actions import is_write_action
 
-            writing = (name == 'system_action' and args.get('mode') == 'execute' and is_write_action(args.get('action', '')))
-            if writing or (state['current_state'].get('_business_write_checkpoint') and name != 'system_action' and name not in READ_ONLY_TOOLS):
+            writing = name == 'record_meal' or (name == 'system_action' and args.get('mode') == 'execute' and is_write_action(args.get('action', '')))
+            checkpoint_write = writing or (state['current_state'].get('_business_write_checkpoint')
+                and name not in RECEIPT_TOOLS and name not in READ_ONLY_TOOLS)
+            if checkpoint_write:
                 self.check_versions(state)
             result = runner.tools.invoke(name, args, key)
             if name == 'record_training_attachment':
@@ -627,7 +630,7 @@ class AgentRuntime:
             runner.trace.append({"agent": frame["agent"], "tool": name, "args": args, "success": not bool(result.get("error")),
                                  "latency_ms": round((time.monotonic() - started) * 1000, 2)})
             runner.facts.append({"id": key, "agent": frame["agent"], "tool": name, "arguments": args, "result": result})
-            if not result.get('error') and (writing or (state['current_state'].get('_business_write_checkpoint') and name != 'system_action' and name not in READ_ONLY_TOOLS)):
+            if not result.get('error') and checkpoint_write:
                 from .system_actions import business_version
 
                 state['current_state']['_business_write_checkpoint'] = {'version': business_version(runner.db), 'fact_count': len(runner.facts)}
@@ -689,7 +692,7 @@ class AgentRuntime:
                 identity = ("longitudinal:"+result["context_version"], result["version"])
                 result = longitudinal_evidence(result, summary_seen=identity in candidate_seen)
                 candidate_seen.add(identity)
-            if fact['tool'] == 'system_action':
+            if fact['tool'] in RECEIPT_TOOLS:
                 from .system_actions import result_for_model
 
                 result = result_for_model(result)
@@ -777,7 +780,7 @@ class AgentRuntime:
             from .training_context import training_for_model
 
             result = training_for_model(result, max_chars=min(9000, remaining))
-        if call.get('function', {}).get('name') == 'system_action':
+        if call.get('function', {}).get('name') in RECEIPT_TOOLS:
             from .system_actions import result_for_model
 
             result = result_for_model(result, max_chars=min(9000, remaining))

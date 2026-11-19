@@ -34,9 +34,9 @@ SPECIALISTS = {
     "history": AgentSpec("history", "历史子 Agent",
         "擅长分析实际训练记录，比较同变式表现并保留来源；用户要求更正、删除或恢复记录时可直接执行系统业务操作。", READ_TOOLS | SYSTEM_TOOLS),
     "training": AgentSpec("training", "训练子 Agent",
-        "擅长结合实际记录分析训练。沿用训记训练保留原动作组次，不默认新建本地方案。用户要求保存、采用、就绪或开始本地安排时可直接完成，以真实回执说明状态。", frozenset(CATALOG)-{"record_training_attachment", "propose_nutrition_plan", "get_training_nutrition_move", "propose_training_nutrition_move", "prepare_training_nutrition_move", "read_chat_attachment"}),
+        "擅长结合实际记录分析训练。沿用训记训练保留原动作组次，不默认新建本地方案。用户要求保存、采用、就绪或开始本地安排时可直接完成，以真实回执说明状态。", frozenset(CATALOG)-{"record_meal", "record_training_attachment", "propose_nutrition_plan", "get_training_nutrition_move", "propose_training_nutrition_move", "prepare_training_nutrition_move", "read_chat_attachment"}),
     "nutrition": AgentSpec("nutrition", "饮食子 Agent",
-        "结合饮食记录与目标分析营养。安排前读取对应范围及适用限制；按用户任务直接保存饮食记录、宏量/碳循环、单日目标或联合改期，无需界面二次确认。草稿与实际生效分开。", READ_TOOLS | SYSTEM_TOOLS | {"propose_personal_record", "propose_nutrition_plan", "get_training_nutrition_move", "propose_training_nutrition_move", "prepare_training_nutrition_move"}),
+        "结合饮食记录与目标分析营养。安排前读取对应范围及适用限制；按用户任务直接保存饮食记录、宏量/碳循环、单日目标或联合改期，无需界面二次确认。草稿与实际生效分开。", READ_TOOLS | SYSTEM_TOOLS | {"record_meal", "propose_personal_record", "propose_nutrition_plan", "get_training_nutrition_move", "propose_training_nutrition_move", "prepare_training_nutrition_move"}),
     "body": AgentSpec("body", "身体状态子 Agent",
         "核对测量趋势与用户身体报告，保留来源日期；按要求直接记录或更正，不把身体描述改写成诊断。", READ_TOOLS | SYSTEM_TOOLS | {"propose_personal_record"}),
 }

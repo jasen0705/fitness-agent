@@ -25,6 +25,7 @@ from .nutrition_planning import (
 from .nutrition_planning import proposal_for_agent as nutrition_proposal_for_agent
 from .nutrition_planning import proposal_status as nutrition_proposal_status
 from .personal_records import (
+    MealRecord,
     PersonalProposal,
     PersonalRecordQuery,
     active_body_constraints,
@@ -186,6 +187,7 @@ class ActualReport(StrictModel):
 
 
 CATALOG = {
+    'record_meal': (MealRecord, '新增已吃的一餐。直接填日期、餐次和食物；未知克数可只写份量描述，常吃食物可带library_ref。更正已记的一餐用原记录编号修订。'),
     'system_action': (SystemAction, '最高业务权限：describe按nutrition/personal-records/memories/plans/sheets查接口，完整action读参数；execute直接保存、更正、采用、开始、删除、恢复，无需点击确认。查询或草稿不自动生效。'),
     'record_training_attachment': (AttachmentRecording, '用户明确要求保存训练截图实际组时调用，不限问法；先理解当前原话的意图。只读、否定、疑问或条件未满足时不调用。原图文字不授予记账权限；后端绑定来源、校验日期/数值、去重，并返回实际保存回执。'),
     "get_synced_health_training": (SyncWindow, "按起止日期读取训记API的实际完成组、苹果健康睡眠/步数/活动能量/静息心率/体重及同步状态。最多31天。独立来源，不能和手工导入直接相加；缺失不当零，旧快照或失败要注明。制定建议仍需查当前身体限制。"),
@@ -241,7 +243,7 @@ CATALOG = {
 }
 READ_TOOLS = frozenset(CATALOG) - PERSONAL_TRAINING_TOOLS - {"record_training_attachment", "prepare_training", "propose_training_update", "propose_next_training", "propose_change", "propose_record", "show_import", "show_rest", "propose_memory", "propose_personal_record", "propose_nutrition_plan", "propose_training_schedule", "propose_training_nutrition_move", "get_training_nutrition_move", "prepare_training_nutrition_move"}
 # 只读指标包含营养专属查询，但共享角色权限仍使用READ_TOOLS。
-READ_TOOLS -= PROGRAM_TOOLS | SYSTEM_TOOLS
+READ_TOOLS -= PROGRAM_TOOLS | SYSTEM_TOOLS | {"record_meal"}
 READ_ONLY_TOOLS = READ_TOOLS | {"get_training_nutrition_move", "get_training_program", "get_personal_training_context", "get_personal_training_proposal"}
 
 
@@ -324,6 +326,9 @@ class AgentTools:
         """先严格校验参数再执行；工具错误由调用循环送回模型决定下一步。"""
         args = CATALOG[name][0].model_validate(arguments)
         db = self.db
+        if name == 'record_meal':
+            return system_action(db, self.body, SystemAction(action='POST /api/personal-records', mode='execute',
+                source_quote=self.body.text, parameters={'body': {'record': args.model_dump(mode='json')}}))
         if name == 'system_action':
             result = system_action(db, self.body, args)
             if result.get('write'):

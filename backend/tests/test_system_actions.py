@@ -69,7 +69,68 @@ def test_agent_creates_edits_deletes_restores_actual_record_without_click(client
     assert len(client.get(f"/api/personal-records/{identity}/revisions").json()["revisions"]) == 3
 
 
-def test_followup_corrects_saved_meal_using_real_receipt_and_latest_version(app, client):
+@pytest.mark.parametrize('shape', ['wrapped', 'flat'])
+def test_meal_envelope_replay_uses_one_ledger_row(app, client, shape):
+    """复现两种实际失败的调用结构，核对保存量、来源、重放和冲突保护。"""
+    db = app.state.db
+    meal = {'kind': 'meal', 'event_date': '2026-10-17', 'meal': 'lunch',
+            'items': [{'name': '合成套餐', 'portion_description': '半盘'}]}
+    source = '午饭半盘套餐'
+    params = ({'path': {}, 'query': {}, 'body': {'record': meal}, 'source_text': source}
+              if shape == 'wrapped' else {'path': '/api/personal-records', 'body': {**meal, 'source_text': source}})
+    action = 'POST /api/personal-records'
+    result = execute(db, action, params, text=source)['result']
+    canonical = {'body': {'record': meal, 'source_text': source}}
+    replay = execute(db, action, canonical, text=source)['result']
+    assert replay['id'] == result['id'] and replay['source_text'] == source
+    assert replay['record']['items'][0]['grams'] is None
+    with pytest.raises(ValueError, match='来源文字不一致'):
+        execute(db, action, {**canonical, 'source_text': '另一餐'})
+    with pytest.raises(ValueError, match='path'):
+        execute(db, action, {**canonical, 'path': '/api/nutrition/foods'})
+    with pytest.raises(ValueError, match='格式无效'):
+        execute(db, action, {'body': {**meal, 'items': [{'name': '合成套餐', 'grams': -1}]}})
+    assert client.get('/api/personal-records').json()['total'] == 1
+
+
+def test_progressive_meal_save_has_receipt_and_retry_preserves_portions(app, client):
+    """从工具目录直接记餐，检查数据库、未知克数、同轮防重和后续对话定位。"""
+    from fitness_agent.context_management import project_turn
+
+    db = app.state.db
+    text = '晚上吃了半份蒸菜和一盒奶，帮我记下'
+    milk = client.post('/api/nutrition/foods', json={'name': '合成奶', 'serving': '一盒',
+        'source': 'label', 'nutrition': {'protein': 8}}).json()
+    meal = {'event_date': '2026-10-17', 'meal': 'dinner', 'items': [
+        {'name': '蒸菜', 'portion_description': '半份'}, {'name': '奶',
+         'library_ref': {'id': milk['id'], 'revision': 1, 'servings': 1}}]}
+    provider = ScriptedProvider([call('load_tools', {'names': ['record_meal']}),
+        call('record_meal', meal, 'meal-first'), call('record_meal', meal, 'meal-repeat'),
+        {'role': 'assistant', 'content': '已记下晚饭。'}])
+    provider.settings.chat_tool_mode = 'progressive'
+    request = 'synthetic-meal-turn'
+    _, _, snapshots = run(db, provider, text, request_id=request)
+    messages = snapshots[-1]
+    receipts = [json.loads(m['content']) for m in messages if m.get('tool_call_id') in {'meal-first', 'meal-repeat'}]
+    assert len(receipts) == 2 and receipts[0] == receipts[1] and receipts[0]['status'] == 'succeeded'
+    row = receipts[0]['result']
+    assert row['source_text'] == text and row['record']['items'][0]['grams'] is None
+    assert row['totals']['protein']['known_grams'] == 8
+    projection = project_turn({'id': request, 'model_messages': messages})
+    assert set(projection['saved_personal_record_ids']) == {row['id']}
+    assert projection['private_projection'] and text not in str(projection['messages'])
+    changed = deepcopy(meal)
+    changed['items'][0]['grams'] = 90
+    tools = AgentTools(db, Message(text=text, request_id=request), [])
+    with pytest.raises(HTTPException) as conflict:
+        tools.invoke('record_meal', changed, 'changed-estimate')
+    assert conflict.value.status_code == 409 and client.get('/api/personal-records').json()['total'] == 1
+    next_tools = AgentTools(db, Message(text='晚上又吃了一份', request_id='separate-meal-turn'), [])
+    assert next_tools.invoke('record_meal', changed, 'new-intake')['result']['id'] != row['id']
+
+
+@pytest.mark.parametrize('save_tool', ['system_action', 'record_meal'])
+def test_followup_corrects_saved_meal_using_real_receipt_and_latest_version(app, client, save_tool):
     """连续对话从旧回执定位餐次，读取新版本后更正原条目，保留其他食物与来源。"""
     from fitness_agent.agents import FitnessAgent
 
@@ -81,7 +142,8 @@ def test_followup_corrects_saved_meal_using_real_receipt_and_latest_version(app,
             'use_for_planning': True}
     args = {'action': 'POST /api/personal-records', 'mode': 'execute',
             'parameters': {'body': {'record': meal}}, 'source_quote': first}
-    provider = ScriptedProvider([call('system_action', args), {'role': 'assistant', 'content': '已保存。'}])
+    provider = ScriptedProvider([call(save_tool, meal if save_tool == 'record_meal' else args),
+                                 {'role': 'assistant', 'content': '已保存。'}])
     card, _, snapshots = run(db, provider, first, request_id='synthetic-original-breakfast')
     db.put('chat_turns', 'synthetic-original-breakfast', {'id': 'synthetic-original-breakfast', 'text': first,
         'status': 'completed', 'created_at': now(), 'card': card, 'model_messages': snapshots[-1]})
