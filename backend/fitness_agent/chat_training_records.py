@@ -3,6 +3,7 @@ import re
 from datetime import date
 
 from .db import encode
+from .drop_sets import attach_drop_stages
 from .external_records import (
     ExternalRecordsConfirm,
     ExternalRecordsPreview,
@@ -139,6 +140,8 @@ def record_one_training_attachment(db, settings, body, source, evidence):
             mapping={field: field for field in ('date', 'exercise', 'weight', 'reps', 'unit', 'session')}))
         preview['source'].update(kind='chat_training_screenshot', sha256=source['sha256'],
                                  chat_turn_id=body.request_id, model=settings.vision_model)
+        preview['rows'], unmatched = attach_drop_stages(preview['rows'])
+        excluded.extend(unmatched)
         accepted = []
         for row in preview['rows']:
             row['row_id'] = f"external-screenshot-set:{source['sha256']}:{row['raw']['screenshot_row']}"

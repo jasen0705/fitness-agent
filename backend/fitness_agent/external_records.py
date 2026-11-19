@@ -13,6 +13,7 @@ from fastapi import HTTPException
 from pydantic import Field, field_validator
 
 from .db import now
+from .drop_sets import set_volume
 from .models import StrictModel
 
 FIELDS = ("date", "exercise", "weight", "reps", "unit", "session")
@@ -229,6 +230,7 @@ def _normalise_row(row, values, weight_header=""):
 def summarize_external_records(records):
     """事实摘要只统计实际组；同名同次数的日期比较不推断疲劳、效果或加重能力。"""
     known = [row for row in records if row.get("weight_kg") is not None and row.get("reps") is not None]
+    volumes = [value for row in records if (value := set_volume(row)) is not None]
     groups = defaultdict(list)
     for row in known:
         groups[(row["exercise"], row["reps"])].append(row)
@@ -252,7 +254,7 @@ def summarize_external_records(records):
             "exercise_names": sorted({row["exercise"] for row in records}),
             "first_date": dates[0] if dates else None, "last_date": dates[-1] if dates else None,
             "known_weight_sets_count": len(known), "missing_weight_sets_count": len(records) - len(known),
-            "recorded_volume_kg_reps": sum(row["weight_kg"] * row["reps"] for row in known),
+            "recorded_volume_kg_reps": sum(volumes),
             "recent_comparisons": comparisons,
             "notice": "训练分组依据来源文件、日期和可选训练标识，未核实同日训练次数。同名同次数比较两次最近日期中的最高记录重量；不合并别名。重量口径、器械和余力未核对，容量和重量变化不能推断训练效果、疲劳或安全加重能力。"}
 
@@ -282,8 +284,7 @@ def external_performances(db, query="", variant="", equipment=""):
                        "source_name": session["source"]["name"], "source_id": session["source"]["id"],
                        "weight_basis": basis,
                        "weight_basis_notice": notice + "组别、器械与变式不从动作名推断。",
-                       "recorded_volume_kg_reps": sum(row["weight_kg"] * row["reps"] for row in rows
-                                                      if row["weight_kg"] is not None)})
+                       "recorded_volume_kg_reps": sum(value for row in rows if (value := set_volume(row)) is not None)})
     return sorted(result, key=lambda performance: (performance['date'], performance['session_id'],
         -min(row['row_index'] for row in performance['sets'])), reverse=True)
 
@@ -335,6 +336,7 @@ def confirm_external_records(db, body):
         raise HTTPException(422, "修改只允许针对选中的来源行")
     imported, skipped = 0, 0
     records, touched_sessions = [], {}
+    record_ids = set()
     with db.transaction() as conn:
         preview = db.read(conn, "external_record_previews", body.preview_id)
         if not preview:
@@ -377,10 +379,23 @@ def confirm_external_records(db, body):
                         'superseded_rows': superseded,
                         'notice': '这份截图的完整训练记录已存在，本次没有重复添加。'}
         for row, changed in prepared:
+            archived = db.read(conn, "external_drop_stages", row["row_id"])
+            if archived:
+                # 已归并的阶段继续保留其来源身份，旧预览不能把它重新导成独立组。
+                parent = db.read(conn, "external_sets", archived["drop_parent_id"])
+                if parent and parent["id"] not in record_ids:
+                    records.append(parent)
+                    record_ids.add(parent["id"])
+                    touched_sessions[parent["session_id"]] = db.read(conn, "external_sessions", parent["session_id"])
+                    skipped += 1
+                continue
             existing = db.read(conn, "external_sets", row["row_id"])
             if existing:
+                if existing["id"] in record_ids:
+                    continue
                 skipped += 1
                 records.append(existing)
+                record_ids.add(existing["id"])
                 touched_sessions[existing["session_id"]] = db.read(conn, "external_sessions", existing["session_id"])
                 continue
             grouping = json.dumps([preview["source"]["id"], row["date"], row["session"]], ensure_ascii=False)
@@ -394,9 +409,12 @@ def confirm_external_records(db, body):
             record.update(id=row["row_id"], row_id=row["row_id"], session_id=session_id,
                           source=preview["source"], kind="unknown", origin="external_import", weight_basis=changed.get("weight_basis"),
                           edits=changed, imported_at=imported_at, default_unit_confirmed=row["unit_inferred"])
+            if row.get("drop_stages"):
+                record.update(kind="drop", drop_stages=row["drop_stages"])
             db.write(conn, "external_sets", record["id"], record)
             db.write(conn, "external_sessions", session_id, session)
             records.append(record)
+            record_ids.add(record["id"])
             touched_sessions[session_id] = session
             imported += 1
     return {"imported_sets": imported, "skipped_sets": skipped, "sessions": list(touched_sessions.values()),

@@ -14,7 +14,7 @@ export function ChatRecordReceipt({value,children,onChanged}:{value:TrainingReco
     setSelected({...row,origin:'external',exercise_key:row.exercise,variant:null,equipment:null,kind:'unknown',
       duration_seconds:null,source_name:'本次训练截图',original_weight:row.weight,original_unit:row.unit});
   }
-  const rows=<div className="chat-record-table"><table><thead><tr><th>动作</th><th>组次</th><th>重量 × 次数</th>{editing&&<th>操作</th>}</tr></thead><tbody>{value.records.map(row=><tr key={row.id}><th scope="row">{row.exercise}</th><td>{row.set_index}</td><td>{row.weight_label} × {row.reps} 次</td>{editing&&<td><button type="button" className="text-button" onClick={()=>edit(row)}>修改这一组</button></td>}</tr>)}</tbody></table></div>;
+  const rows=<div className="chat-record-table"><table><thead><tr><th>动作</th><th>组次</th><th>重量 × 次数</th>{editing&&<th>操作</th>}</tr></thead><tbody>{value.records.map(row=><tr key={row.id}><th scope="row">{row.exercise}</th><td>{row.set_index}</td><td>{row.drop_description ?? (row.weight_label + " × " + row.reps + " 次")}</td>{editing&&<td><button type="button" className="text-button" onClick={()=>edit(row)}>修改这一组</button></td>}</tr>)}</tbody></table></div>;
   return <section className="chat-record-receipt" aria-label="训练记录保存结果">{children}
     {value.duplicate_warning&&<p className="chat-record-warning" role="status">{value.duplicate_warning}</p>}
     <div className="chat-receipt-actions">

@@ -40,13 +40,15 @@ def training_board(db, anchor, weeks=6, period="week"):
         exercises = []
         for key, values in movements.items():
             groups = Counter((r["weight_kg"], r["reps"], r["duration_seconds"], r["kind"],
-                              r.get("weight_basis")) for r in values)
+                              r.get("weight_basis"), tuple((stage["weight_kg"], stage["reps"])
+                               for stage in r.get("drop_stages", []))) for r in values)
             exercises.append({"key": key, "exercise": values[0]["exercise"],
                 "recorded_sets": len(values), "origin": values[0]["origin"],
                 "session_id": values[0]["session_id"],
                 "groups": [{"weight_kg": w, "reps": reps, "duration_seconds": duration,
-                            "kind": kind, "weight_basis": basis, "count": count}
-                           for (w, reps, duration, kind, basis), count in groups.items()]})
+                            "kind": kind, "weight_basis": basis, "count": count,
+                            **({"drop_stages": [{"weight_kg": kg, "reps": n} for kg, n in stages]} if stages else {})}
+                           for (w, reps, duration, kind, basis, stages), count in groups.items()]})
         days.append({"date": day.isoformat(), "summary": facts_summary(records), "exercises": exercises,
                      "scheduled": [item for item in calendar["items"] if item["scheduled_date"] == day.isoformat()]})
     buckets = []

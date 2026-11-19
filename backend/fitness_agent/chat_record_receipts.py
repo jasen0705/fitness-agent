@@ -26,9 +26,16 @@ def receipt_content(receipt, records, excluded):
         for index, row in enumerate(values, 1):
             weight = f"{row['weight']:g} {row.get('unit') or '（单位未注明）'}" if row.get('weight') is not None else '重量未记录'
             label = f"{weight} × {row['reps']} 次"
+            if row.get('drop_stages'):
+                stages = ' → '.join(
+                    f"{stage['weight']:g} {stage['unit']} × {stage['reps']} 次"
+                    if stage['weight'] is not None else f"重量未记录 × {stage['reps']} 次"
+                    for stage in row['drop_stages'])
+                label += ' → ' + stages
             combinations[label] += 1
             details.append({key: row.get(key) for key in ('id', 'date', 'exercise', 'weight', 'unit', 'weight_kg', 'reps', 'session_id', 'source_row', 'raw_text', 'revision')})
-            details[-1].update(set_index=index, revision=row.get('revision', 1), weight_label=weight)
+            details[-1].update(set_index=index, revision=row.get('revision', 1), weight_label=weight,
+                               **({'drop_description': label} if row.get('drop_stages') else {}))
         name = exercise if len(days) == 1 else f'{day} · {exercise}'
         summary.append({'exercise': name, 'prescription': '；'.join(combinations),
                         'sets': ' + '.join(str(count) for count in combinations.values()) + ' 组', 'total_sets': len(values)})

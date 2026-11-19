@@ -8,8 +8,41 @@ from test_personal_intakes import png
 from fitness_agent.chat_record_identity import screenshot_signature
 from fitness_agent.chat_record_receipts import receipt_content
 from fitness_agent.chat_training_records import with_record_receipt
+from fitness_agent.drop_sets import set_volume
 
 setup = attachment_setup
+
+
+def test_drop_stages_attach_by_column_and_count_only_the_parent(setup):
+    """跨列识别顺序不决定主组；歧义阶段不变成独立组，已知负荷逐段相加。"""
+    app, client, _, _, perception, _ = setup
+    reading = training_reading()
+    template = reading["training"]["items"][0]
+    reading["training"]["items"] = [
+        {**template, "set_label": label, "parent_set_label": parent, "weight": weight, "reps": reps}
+        for label, parent, weight, reps in (
+            ("1", None, "5", "10"), ("2", None, "7.5", "8"),
+            ("d1", "1", "2.5", "12"), ("d1", "2", "5", "10"), ("d2", "2", "2.5", "12"),
+            ("d1", None, "2.5", "12"),
+        )
+    ]
+    perception.reading, perception.record = reading, True
+    source = upload(client).json()
+    body = approved(client, source, text="记录一下")
+    assert client.post("/api/chat", json=body).status_code == 200
+    rows = app.state.db.list("external_sets")
+    assert sorted((row["weight_kg"], len(row["drop_stages"]), set_volume(row)) for row in rows) == [
+        (5, 1, 80), (7.5, 2, 140),
+    ]
+    turn = app.state.db.get("chat_turns", body["request_id"])
+    assert turn["attachment_record_result"]["excluded_items"] == 1
+    board = client.get("/api/training-board?anchor=2026-10-14").json()
+    assert board["summary"]["recorded_sets"] == 2
+    assert board["summary"]["volume_kg_reps"] == 220
+    public = client.get("/api/chat?thread_id=legacy").json()[-1]["card"]["cards"][0]["record_receipt"]
+    assert public["total_sets"] == 2
+    assert any("7.5 kg × 8 次 → 5 kg × 10 次 → 2.5 kg × 12 次" in row["drop_description"]
+               for row in public["records"])
 
 
 def test_reupload_as_different_file_reuses_saved_sets_and_preserves_equal_sets(setup):

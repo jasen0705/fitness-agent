@@ -19,6 +19,8 @@ const dietComponents=load('BoardNutrition.tsx',{'./training-board-data':helper,'
 assert.equal(helper.boardNumber(0),'0');
 assert.equal(helper.boardNumber(null),'未记录');
 assert.equal(helper.boardGroup({weight_kg:0,reps:10,duration_seconds:null,kind:'working',count:2}),'0 kg × 10 次（2 组）');
+assert.equal(helper.boardGroup({weight_kg:7.5,reps:8,duration_seconds:null,kind:'drop',count:1,
+  drop_stages:[{weight_kg:5,reps:10},{weight_kg:2.5,reps:12}]}),'7.5 kg × 8 次 → 5 kg × 10 次 → 2.5 kg × 12 次（1 组递减组）');
 const geometry=helper.chartGeometry([25,null,0,30]);
 assert.equal((geometry.path.match(/M/g)||[]).length,2);
 assert.equal(geometry.points[1],null);

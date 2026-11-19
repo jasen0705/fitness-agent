@@ -13,9 +13,12 @@ def screenshot_signature(rows):
         raw = row.get('raw') or row
         exercise = re.sub(r'\s+', '', unicodedata.normalize('NFKC', raw['exercise'])).casefold()
         weight = raw.get('weight')
-        values.append([raw.get('date'), raw.get('session') or '', exercise,
-                       float(weight) if weight is not None else None,
-                       (raw.get('unit') or '').casefold() if weight is not None else '', int(float(raw['reps']))])
+        value = [raw.get('date'), raw.get('session') or '', exercise,
+                 float(weight) if weight is not None else None,
+                 (raw.get('unit') or '').casefold() if weight is not None else '', int(float(raw['reps']))]
+        if row.get('drop_stages'):
+            value.append([(stage['weight'], stage['unit'], stage['reps']) for stage in row['drop_stages']])
+        values.append(value)
     return hashlib.sha256(json.dumps(sorted(values, key=lambda item: json.dumps(item)), ensure_ascii=False).encode()).hexdigest()
 
 
@@ -35,6 +38,12 @@ def matching_screenshot_records(conn, rows, excluded_sources=()):
         if row['source']['id'] in excluded_sources:
             continue
         sources[row['source']['id']].append(row)
+    if rows and not excluded_sources:
+        digest = rows[0].get('raw', {}).get('screenshot_sha256')
+        if digest:
+            exact = [row for group in sources.values() for row in group if row['source'].get('sha256') == digest]
+            if exact:
+                return sorted(exact, key=lambda row: row['row_index'])
     for records in sorted(sources.values(), key=lambda group: max(row['imported_at'] for row in group), reverse=True):
         if len(records) == len(rows) and screenshot_signature(records) == signature:
             return sorted(records, key=lambda row: row['row_index'])

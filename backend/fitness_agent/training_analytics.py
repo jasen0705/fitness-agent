@@ -9,6 +9,8 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import Field, model_validator
 
+from .drop_sets import set_volume
+
 from .models import StrictModel
 
 NOTICE = ("仅统计实际已记组；空白日不等于休息，外部来源分组可能重复。"
@@ -92,6 +94,7 @@ def window_records(db, args, *, connection=None):
                            "equipment": equipment, "origin": origin, "kind": raw.get("kind") or "unknown",
                            "weight_kg": raw.get("weight_kg"), "reps": raw.get("reps"),
                            "duration_seconds": raw.get("duration_seconds"), "weight_basis": raw.get("weight_basis"),
+                           **({"drop_stages": raw["drop_stages"]} if raw.get("drop_stages") else {}),
                            "source_name": row["source_name"] if origin == "local" else raw["source"]["name"],
                            "source_row": raw.get("source_row"), "revision": raw.get("revision", 1),
                            "original_weight": raw.get("weight") if origin == "external" else raw.get("weight_kg"),
@@ -107,18 +110,18 @@ def training_source_scope():
 
 def facts_summary(rows):
     """全窗算术合计与逐口径小计分开；未知不补零，单手/单侧不自动换算。"""
-    known = [r for r in rows if r["weight_kg"] is not None and r["reps"] is not None]
+    known = [volume for row in rows if (volume := set_volume(row)) is not None]
     groups, by_basis = defaultdict(list), {}
     for row in rows:
         groups[row.get('weight_basis') or 'unknown'].append(row)
     for basis, values in sorted(groups.items()):
-        calculable = [r for r in values if r['weight_kg'] is not None and r['reps'] is not None]
+        calculable = [volume for row in values if (volume := set_volume(row)) is not None]
         by_basis[basis] = {'recorded_sets': len(values), 'calculable_sets': len(calculable),
-            'volume_kg_reps': round(sum(r['weight_kg']*r['reps'] for r in calculable), 6) if calculable else None}
+            'volume_kg_reps': round(sum(calculable), 6) if calculable else None}
     return {"recorded_sets": len(rows), "training_days": len({r["date"] for r in rows}),
             "record_groups": len({(r["origin"], r["session_id"]) for r in rows}),
             "calculable_sets": len(known), "missing_weight_sets": sum(r["weight_kg"] is None for r in rows),
-            "volume_kg_reps": round(sum(r["weight_kg"] * r["reps"] for r in known), 6) if known else None,
+            "volume_kg_reps": round(sum(known), 6) if known else None,
             "by_weight_basis": by_basis,
             "local_sets": sum(r["origin"] == "local" for r in rows),
             "external_sets": sum(r["origin"] == "external" for r in rows),
