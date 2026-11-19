@@ -1,5 +1,5 @@
 export interface BoardFacts {recorded_sets:number;training_days:number;volume_kg_reps:number|null;calculable_sets:number}
-export interface BoardGroup {weight_kg:number|null;reps:number|null;duration_seconds:number|null;kind:string;weight_basis:string|null;count:number}
+export interface BoardGroup {weight_kg:number|null;reps:number|null;duration_seconds:number|null;kind:string;weight_basis:string|null;count:number;drop_stages?:Array<{weight_kg:number|null;reps:number}>}
 export interface BoardExercise {key:string;exercise:string;origin:string;session_id:string;recorded_sets:number;groups:BoardGroup[]}
 export interface BoardDay {date:string;summary:BoardFacts;exercises:BoardExercise[];scheduled:Array<{id:string;title:string;status:string}>}
 export interface BoardMovement {key:string;exercise:string;variant:string|null;equipment:string|null;origin:string;weight_basis:string|null;points:Array<{weight_kg:number|null;recorded_sets:number}>}
@@ -21,6 +21,10 @@ export function boardGroup(group:BoardGroup) {
   // 只有数值、组别与重量口径相同的实际组才合并计数。
   const weight=group.weight_kg===null?'重量未记录':`${boardNumber(group.weight_kg)} kg`;
   const result=group.reps===null?`${weight} · 次数未记录`:`${weight} × ${group.reps} 次`;
+  if(group.drop_stages?.length){
+    const stages=group.drop_stages.map(stage=>`${stage.weight_kg===null?'重量未记录':boardNumber(stage.weight_kg)+' kg'} × ${stage.reps} 次`);
+    return `${[result,...stages].join(' → ')}（${group.count} 组递减组）`;
+  }
   return `${result}${group.duration_seconds===null?'':` · ${group.duration_seconds} 秒`}（${group.count} 组${group.kind==='warmup'?' · 热身':''}）`;
 }
 export function movementLabel(row:BoardMovement) {

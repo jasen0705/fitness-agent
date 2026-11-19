@@ -45,7 +45,7 @@ export interface TrainingRecordReceipt {
   text:string; header:string; write_status:string; imported_sets:number; skipped_sets:number;
   total_sets:number; exercise_count:number;
   summary:Array<{exercise:string;prescription:string;sets:string;total_sets:number}>;
-  records:Array<{id:string;date:string;exercise:string;weight:number|null;unit:string;weight_kg:number|null;reps:number;set_index:number;weight_label:string;session_id:string;source_row:number;raw_text:string;revision:number}>;
+  records:Array<{id:string;date:string;exercise:string;weight:number|null;unit:string;weight_kg:number|null;reps:number;set_index:number;weight_label:string;drop_description?:string;session_id:string;source_row:number;raw_text:string;revision:number}>;
   excluded:Array<{exercise:string;set_label?:string;weight?:string|null;unit?:string|null;reps?:string|null;reason:string}>;
   excluded_count:number;notice:string;duplicate_warning?:string;
 }

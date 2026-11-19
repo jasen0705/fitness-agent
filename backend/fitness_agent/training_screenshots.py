@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from .db import encode
+from .drop_sets import attach_drop_stages
 from .external_records import ExternalRecordsPreview, preview_external_records
 from .models import StrictModel
 
@@ -15,7 +16,8 @@ Text = Annotated[str, Field(max_length=150)]
 class ScreenshotSet(StrictModel):
     """一项对应一个可见组；原始数字留作文本，模糊值交给现有校验器报错。"""
     exercise: Text = Field(description="动作原名，不含组号、完成状态或重量次数；例如深蹲")
-    set_label: Text = Field(default="", description="截图中的组号，例如第1组；与动作名分开")
+    set_label: Text = Field(default="", description="抄录原标记：主组如第1组，降重阶段如d1、d2，不把阶段改写为正式组号")
+    parent_set_label: Text | None = Field(default=None, description="仅d1/d2等降重阶段填入同一列顶部的主组号。训记并排多列，按列归属，不能用上一行的组号；看不清填null")
     date: Text | None = None
     session: Text = ""
     weight: Text | None = Field(default=None, description="实际重量的数值部分字符串，例如20，不含kg/lb；模糊保留原值或null")
@@ -42,6 +44,7 @@ def training_prompt(source):
             "不能依据总组数、总容量、动作演示或惯常训练次数展开、补造组。"
             "date抄录截图完整日期，未写年份或未写日期填null，不按今天猜。"
             "exercise只保留动作原名，组号单独放set_label，不能将第1组/已完成/重量拼进动作名。"
+            "训记中每列顶部的数字是一组，下面d1、d2逐段抄录，parent_set_label填写同一列顶部的主组号。"
             "weight/reps只提取数值部分的文本字符串，unit单独提取单位；原句完整放observed_text。"
             "例如『深蹲 第1组：已完成 20 kg × 8 次』须exercise='深蹲',set_label='第1组',weight='20',reps='8',unit='kg'。"
             "看不清或没有就null，不猜0；不含单位不表示补造数值。"
@@ -75,6 +78,10 @@ def recognize_training(db, settings, provider, source, path):
             mapping={field: field for field in ("date", "exercise", "weight", "reps", "unit", "session")}))
         preview["source"].update(kind="training_screenshot", sha256=source["sha256"],
                                  intake_id=source["id"], analysis_version=VERSION, model=settings.vision_model)
+        preview["rows"], unmatched = attach_drop_stages(preview["rows"])
+        excluded.extend(unmatched)
+        preview["summary"].update(total_rows=len(preview["rows"]),
+                                  valid_rows=sum(not row["errors"] for row in preview["rows"]))
         preview["notice"] = "截图识别候选，逐组对照原图后勾选；计划和不明组不导入。缺失重量保留未知，动作类型与重量口径需另行核对。"
         for row in preview["rows"]:
             # 同一原图换日期、说明或提交编号仍是同一来源组，纠错走既有修订接口。
