@@ -3,7 +3,7 @@ export interface BoardGroup {weight_kg:number|null;reps:number|null;duration_sec
 export interface BoardExercise {key:string;exercise:string;origin:string;session_id:string;recorded_sets:number;groups:BoardGroup[]}
 export interface BoardDay {date:string;summary:BoardFacts;exercises:BoardExercise[];scheduled:Array<{id:string;title:string;status:string}>}
 export interface BoardMovement {key:string;exercise:string;variant:string|null;equipment:string|null;origin:string;weight_basis:string|null;points:Array<{weight_kg:number|null;recorded_sets:number}>}
-export interface BoardData {anchor:string;today:string;weeks:number;start_date:string;end_date:string;summary:BoardFacts;days:BoardDay[];buckets:Array<BoardFacts&{start_date:string}>;movements:BoardMovement[];schedule_has_more:boolean}
+export interface BoardData {anchor:string;today:string;weeks:number;start_date:string;end_date:string;trend_end_date:string;summary:BoardFacts;days:BoardDay[];buckets:Array<BoardFacts&{start_date:string}>;movements:BoardMovement[];schedule_has_more:boolean}
 
 export function boardDayKind(day:BoardDay):'training'|'rest'|'cardio'|'unknown' {
   // 只按实际动作或明确安排上色；混合力量与有氧仍是训练日，空白不冒充休息。

@@ -70,6 +70,32 @@ console.log('训练看板：零与缺失、折线断点、真实导航、只读�
 assert.equal(nodes(view).some(node=>node.props?.['aria-label']==='看板排版'),false);
 assert.equal(nodes(view).some(node=>node.type===dietComponents.default),false,'换周不显示旧饮食窗口');
 
+// 从闰月月底切到月历：旧周数据不串入月报，翻页按月，返回周历时保留所选日期。
+const calendarRadio=(tree,value)=>nodes(tree).find(node=>node.type==='label'&&text(node)===value).props.children[0];
+nodes(view).find(node=>node.props?.['aria-label']==='看板日期').props.onChange({target:{value:'2024-02-29'}});
+view=render();
+calendarRadio(view,'本月').props.onChange();
+view=render();
+assert.equal(calendarRadio(view,'本月').props.checked,true);
+assert.ok(calls.some(path=>path.startsWith('/training-board?')&&path.includes('period=month')&&path.includes('2024-02-29')));
+assert.ok(calls.some(path=>path.startsWith('/nutrition?')&&path.includes('start_date=2024-02-01')&&path.includes('end_date=2024-02-29')));
+assert.ok(!nodes(view).some(node=>node.props?.className==='tb-month-days'));
+const february=analytics.analyticsRange('month','2024-02-29');
+Object.assign(data,february,{anchor:'2024-02-29',days:Array.from({length:29},(_,i)=>({...data.days[0],date:`2024-02-${String(i+1).padStart(2,'0')}`}))});
+view=render();
+const dates=nodes(view).find(node=>node.props?.className==='tb-month-days').props.children;
+assert.equal(dates.length,29);assert.equal(dates[0].props.style.gridColumnStart,4);
+nodes(view).find(node=>node.props?.['aria-label']==='上个月').props.onClick();
+assert.equal(nodes(render()).find(node=>node.props?.['aria-label']==='看板日期').props.value,'2024-01-29');
+nodes(render()).find(node=>node.props?.['aria-label']==='下个月').props.onClick();
+view=render();
+dates[3].props.onClick();
+view=render();
+assert.equal(nodes(view).find(node=>node.type===mealComponent).props.day,'2024-02-04');
+calendarRadio(view,'本周').props.onChange();
+view=render();
+assert.ok(calls.some(path=>path.startsWith('/training-board?')&&path.includes('period=week')&&path.includes('2024-02-04')));
+
 const actual={known_grams:80,total_grams:null,remaining_grams:null,complete:false};
 const food={date:today,calendar:{status:'active',day_type:'high'},target:{protein:120,carbs:240,fat:60},actual:{protein:actual,carbs:{...actual,known_grams:null},fat:{...actual,known_grams:0}},recorded_meals:2,contains_estimates:true,all_intake_recorded:false,review_stale:false};
 assert.equal(dietComponents.targetEnergy(food),1980);
@@ -90,7 +116,7 @@ assert.equal(dietComponents.dietDayLabel({...food,calendar:{status:'cleared',day
 dietView=dietComponents.default({onEdit(){},onRecords(){}});
 assert.ok(text(dietView).includes('设置饮食计划')&&!text(dietView).includes('目标热量'));
 let selectedDate='';
-const table=dietComponents.BoardDietWeek({data:{days:[food]},day:today,onSelect:day=>selectedDate=day,onEdit(){}});
+const table=dietComponents.BoardDietSchedule({period:'week',data:{days:[food]},day:today,onSelect:day=>selectedDate=day,onEdit(){}});
 nodes(table).find(node=>node.props?.['aria-label']===`查看 ${today} 的饮食`).props.onClick();
 assert.equal(selectedDate,today);
 console.log('饮食看板：目标折算、未知/零值、未记全、超目标、真实入口、周表联动及正式总览入口通过。');

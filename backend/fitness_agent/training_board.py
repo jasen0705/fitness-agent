@@ -1,6 +1,8 @@
-"""训练看板的只读投影：一周原始记录与完整窗口趋势共用实际组。"""
+"""训练看板的只读投影：自然周或自然月的日历与周趋势共用实际组。"""
+from calendar import monthrange
 from collections import Counter, defaultdict
 from datetime import date, timedelta
+from typing import Literal
 
 from fastapi import HTTPException
 
@@ -8,23 +10,29 @@ from .training_analytics import TrainingWindow, facts_summary, shanghai_today, w
 from .training_calendar import training_calendar
 
 
-def training_board(db, anchor, weeks=6):
-    """完整窗口统计不受明细分页影响；未知重量保留空值，记录不冒充完成声明。"""
+def training_board(db, anchor, weeks=6, period="week"):
+    """按选定周或月汇总日历；趋势始终截止锚点所在周，且保留未知重量。"""
     monday = anchor - timedelta(days=anchor.weekday())
-    end = monday + timedelta(days=6)
-    start = monday - timedelta(weeks=weeks - 1)
-    rows = window_records(db, TrainingWindow(start_date=start, end_date=end, bucket="week"))
+    trend_end = monday + timedelta(days=6)
+    trend_start = monday - timedelta(weeks=weeks - 1)
+    start, end = monday, trend_end
+    if period == "month":
+        start = anchor.replace(day=1)
+        end = anchor.replace(day=monthrange(anchor.year, anchor.month)[1])
+    rows = window_records(db, TrainingWindow(start_date=min(start, trend_start),
+                                             end_date=max(end, trend_end), bucket="week"))
     by_date, by_week, by_movement = defaultdict(list), defaultdict(list), defaultdict(list)
     for row in rows:
         day = date.fromisoformat(row["date"])
         by_date[day].append(row)
         week = day - timedelta(days=day.weekday())
-        by_week[week].append(row)
-        by_movement[(row["exercise_key"], row.get("weight_basis"))].append(row)
-    calendar = training_calendar(db, {"start_date": monday, "end_date": end, "limit": 100})
+        if trend_start <= week <= monday:
+            by_week[week].append(row)
+            by_movement[(row["exercise_key"], row.get("weight_basis"))].append(row)
+    calendar = training_calendar(db, {"start_date": start, "end_date": end, "limit": 100})
     days = []
-    for offset in range(7):
-        day = monday + timedelta(days=offset)
+    for offset in range((end - start).days + 1):
+        day = start + timedelta(days=offset)
         records = by_date[day]
         movements = defaultdict(list)
         for row in records:
@@ -43,7 +51,7 @@ def training_board(db, anchor, weeks=6):
                      "scheduled": [item for item in calendar["items"] if item["scheduled_date"] == day.isoformat()]})
     buckets = []
     for index in range(weeks):
-        day = start + timedelta(weeks=index)
+        day = trend_start + timedelta(weeks=index)
         buckets.append({"start_date": day.isoformat(), **facts_summary(by_week[day])})
     movements = []
     for (key, basis), values in by_movement.items():
@@ -57,10 +65,10 @@ def training_board(db, anchor, weeks=6):
         movements.append({"key": f"{key}:{basis or 'unknown'}", "exercise": first["exercise"],
             "variant": first["variant"], "equipment": first["equipment"], "origin": first["origin"],
             "weight_basis": basis, "points": points, "recorded_sets": len(values)})
-    week_rows = [row for row in rows if row["date"] >= monday.isoformat()]
+    period_rows = [row for day, records in by_date.items() if start <= day <= end for row in records]
     return {"anchor": anchor.isoformat(), "today": shanghai_today().isoformat(), "weeks": weeks,
-            "start_date": monday.isoformat(), "end_date": end.isoformat(),
-            "summary": facts_summary(week_rows), "days": days, "buckets": buckets,
+            "start_date": start.isoformat(), "end_date": end.isoformat(), "trend_end_date": trend_end.isoformat(),
+            "summary": facts_summary(period_rows), "days": days, "buckets": buckets,
             "movements": sorted(movements, key=lambda value: (-value["recorded_sets"], value["exercise"])),
             "schedule_has_more": calendar["has_more"]}
 
@@ -68,11 +76,11 @@ def training_board(db, anchor, weeks=6):
 def register_training_board(app, db):
     """沿用主应用鉴权；看板读取不写数据、不调用模型。"""
     @app.get("/api/training-board")
-    def overview(anchor: date | None = None, weeks: int = 6):
-        """固定周跨度提供真实汇总与动作序列，不返回解析器内部状态。"""
+    def overview(anchor: date | None = None, weeks: int = 6, period: Literal["week", "month"] = "week"):
+        """返回所选日历的真实记录，以及独立周跨度的动作趋势。"""
         if weeks not in {4, 6, 12}:
             raise HTTPException(422, "请选择4、6或12周")
         try:
-            return training_board(db, anchor or shanghai_today(), weeks)
+            return training_board(db, anchor or shanghai_today(), weeks, period)
         except OverflowError as error:
             raise HTTPException(422, "日期超出可查询范围") from error

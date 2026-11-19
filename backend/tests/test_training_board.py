@@ -73,3 +73,21 @@ def test_board_auth_and_bounded_parameters(board):
         assert client.get(f"/api/training-board?{query}").status_code == 422
     value = client.get("/api/training-board?anchor=2026-10-30&weeks=12").json()
     assert len(value["buckets"]) == 12 and value["summary"]["recorded_sets"] == 0
+
+
+def test_month_calendar_totals_and_week_trends_use_independent_ranges(board):
+    """闰年二月统计首尾两天，排除月外记录；趋势仍截止锚点所在周。"""
+    client, db = board
+    for day, weight in [('2024-01-31', 90), ('2024-02-01', 10), ('2024-02-29', 0), ('2024-03-01', 80)]:
+        add_sets(db, day, [weight], identity=day)
+    response = client.get('/api/training-board?period=month&anchor=2024-02-01&weeks=4')
+    assert response.status_code == 200
+    month = response.json()
+    assert len(month['days']) == 29
+    assert [month['days'][i]['date'] for i in (0, -1)] == ['2024-02-01', '2024-02-29']
+    assert month['summary']['training_days'] == month['summary']['recorded_sets'] == 2
+    assert month['summary']['volume_kg_reps'] == 100
+    assert month['trend_end_date'] == '2024-02-04'
+    assert [b['recorded_sets'] for b in month['buckets']] == [0, 0, 0, 2]
+    assert month['movements'][0]['recorded_sets'] == 2
+    assert client.get('/api/training-board?period=year').status_code == 422

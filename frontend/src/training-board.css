@@ -37,3 +37,29 @@
 .tb-meals-empty{display:flex;align-items:center;gap:15px;padding:28px 24px;flex-wrap:wrap}.tb-meals-empty>svg{color:var(--tb-secondary)}.tb-meals-empty h3{font-size:14px;font-weight:500}.tb-meals-empty p{font-size:12px;color:var(--tb-muted);margin-top:7px;line-height:1.8}.tb-meals-empty>button{margin-left:auto}
 .tb-meals-totals{border-top:1px solid var(--tb-line);padding:17px 24px;font-size:11px;color:var(--tb-muted)}.tb-meals-totals>div{display:flex;gap:10px 24px;flex-wrap:wrap;margin-top:10px}.tb-meals-totals b{font-size:16px;font-weight:500;color:var(--tb-text);margin-left:4px}.tb-meals-totals>small{display:block;line-height:1.8;margin-top:10px}.tb-meals .tb-panel-footer{border-top:1px solid var(--tb-line)}
 @media(max-width:680px){.tb-meals .tb-panel-head{padding:19px 18px;gap:12px}.tb-meals .tb-panel-head{padding-bottom:20px}.tb-meals h2{font-size:17px;gap:8px}.tb-meals time{font-size:11px}.tb-meal-groups{grid-template-columns:minmax(0,1fr);padding:0 18px}.tb-meal-group{padding:17px 0}.tb-meals-totals,.tb-meals-empty{padding:18px}.tb-meals-empty>button{margin-left:39px}}
+/* 周/月视图共用一个单选组；按日类型上色，选中的日期另加描边。 */
+.tb-view-switch{display:inline-flex;flex:none;align-items:center;padding:3px;border:1px solid #bacaf1;border-radius:999px;background:#fff}
+.tb-view-switch label{position:relative;display:block;margin:0;cursor:pointer}
+.tb-view-switch label>span{margin:0}
+.training-board .tb-today-link{color:var(--tb-accent);padding:4px 7px;font-size:12px}
+.tb-date-controls .tb-view-switch input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.tb-view-switch span{display:grid;place-items:center;min-width:48px;height:29px;padding:0 10px;border-radius:999px;color:#3457ad;font-size:12px;font-weight:600;white-space:nowrap}
+.tb-view-switch input:checked+span{color:#fff;background:#365bc6}
+.tb-view-switch input:focus-visible+span{outline:2px solid #193f9e;outline-offset:2px}
+.tb-month-weekdays,.tb-month-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.tb-month-weekdays{margin-bottom:7px;color:var(--tb-muted);font-size:11px;text-align:center}
+.training-board .tb-month-days button{position:relative;display:flex;align-items:center;justify-content:center;gap:7px;min-width:0;min-height:48px;padding:4px;border:1px solid var(--tb-line);border-radius:7px;background:var(--tb-bg)}
+.tb-month-days strong{font-size:16px;font-weight:550}.tb-month-days small{font-size:10px}
+.training-board .tb-month-days [data-day-kind=training]{background:#183b70;color:#fff;border-color:#183b70}
+.training-board .tb-month-days :is([data-day-kind=rest],[data-day-kind=cardio]){background:#c8f3f2;color:#155e63;border-color:#7ccfce}
+.training-board .tb-month-days [aria-pressed=true]{outline:2px solid var(--tb-accent);outline-offset:0;border-color:#fff}
+.tb-month-days [aria-current=date] strong{text-decoration:underline;text-underline-offset:3px}
+.tb-diet-week[data-period=month] .tb-diet-table-wrap{max-height:26rem;overflow:auto}
+@media(max-width:680px){
+  .tb-date-controls{display:grid;grid-template-columns:30px minmax(0,1fr) 30px auto 30px;gap:3px}
+  .tb-date-controls input[type=date]{width:100%;min-width:0;max-width:none}
+  .tb-view-switch span{min-width:39px;height:32px;padding:0 6px}
+  .tb-month-days,.tb-month-weekdays{gap:3px}
+  .training-board .tb-month-days button{flex-direction:column;gap:0;min-height:44px}
+  .tb-month-days small{font-size:9px}
+}
