@@ -37,17 +37,16 @@ function FoodEditor({food,onClose,onSaved}:{food?:Food;onClose:()=>void;onSaved:
   const hasValues=nutrients.some(key=>form.nutrition[key]!=null);
   return <Modal title={food?'编辑常用食物':'手动添加'} onClose={()=>{if(!action.busy)onClose();}}>
     <form onSubmit={event=>{event.preventDefault();void action.act(async()=>{
-      const body={...form,serving_size:form.basis==='per_serving'?null:form.serving_size};
-      if(food)await put(`/nutrition/foods/${food.id}`,{...body,revision:food.revision});
-      else await post('/nutrition/foods',body);
+      if(food)await put(`/nutrition/foods/${food.id}`,{...form,revision:food.revision});
+      else await post('/nutrition/foods',form);
       onSaved();
     });}}><fieldset disabled={action.busy} className="personal-form-fields">
       <label>名称<input required maxLength={100} placeholder="例如：二食堂番茄炒蛋套餐" value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label>
       <div className="field-grid"><label>分类<select value={form.category} onChange={e=>setForm({...form,category:e.target.value as Category})}><option value="food">常用食品</option><option value="dish">固定餐食</option></select></label>
       <label>数据来源<select value={form.source} onChange={e=>setForm({...form,source:e.target.value as FoodInput['source']})}>{Object.entries(sources).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label></div>
       <label>一份是什么<input required maxLength={100} value={form.serving} placeholder="例如：一盒 250 毫升、一勺或一份套餐" onChange={e=>setForm({...form,serving:e.target.value})}/></label>
-      <div className="field-grid"><label>营养标示基准<select value={form.basis} onChange={e=>setForm({...form,basis:e.target.value as FoodInput['basis']})}>{Object.entries(bases).map(([key,label])=><option value={key} key={key}>{label}</option>)}</select></label>
-      {form.basis!=='per_serving'&&<label>每份{form.basis==='per_100g'?'克数':'毫升数'}<input type="number" required min="0.001" max="10000" step="any" value={form.serving_size??''} onChange={e=>setForm({...form,serving_size:e.target.value===''?null:Number(e.target.value)})}/></label>}</div>
+      <div className="field-grid"><label>营养标示基准<select value={form.basis} onChange={e=>setForm({...form,basis:e.target.value as FoodInput['basis'],serving_size:null})}>{Object.entries(bases).map(([key,label])=><option value={key} key={key}>{label}</option>)}</select></label>
+      <label>{form.basis==='per_serving'?'参考份量（选填，单位同上）':form.basis==='per_100g'?'每份克数':'每份毫升数'}<input type="number" required={form.basis!=='per_serving'} min="0.001" max="10000" step="any" value={form.serving_size??''} onChange={e=>setForm({...form,serving_size:e.target.value===''?null:Number(e.target.value)})}/></label></div>
       <div><h3>{bases[form.basis]}营养</h3><p className="fine-print">至少填一项，未知可留空。</p><div className="field-grid">
         {nutrients.map(key=><label key={key}>{nutrientLabels[key]}（{key==='kcal'?unit:'g'}）<input type="number" step="any" min="0" max={key==='kcal'&&unit==='kJ'?41840:10000} value={key==='kcal'&&unit==='kJ'&&form.nutrition.kcal!=null?Number((form.nutrition.kcal*4.184).toFixed(6)):form.nutrition[key]??''} onChange={e=>setForm({...form,nutrition:{...form.nutrition,[key]:e.target.value===''?null:Number(e.target.value)/(key==='kcal'&&unit==='kJ'?4.184:1)}})}/></label>)}
       </div><label>热量单位<select value={unit} onChange={e=>setUnit(e.target.value)}><option value="kcal">千卡 kcal</option><option value="kJ">千焦 kJ</option></select></label></div>
@@ -91,7 +90,7 @@ export default function FoodLibrary({onImport,onDiary}:{onImport:(prompt:string)
   {!resource.data&&!resource.error&&<Loading/>}
   {resource.data&&(foods.length?<ul className="food-list">{foods.map(food=><li key={food.id}>
     <div className={'food-symbol '+food.category}>{food.category==='dish'?<CookingPot/>:<Package/>}</div>
-    <div className="food-details"><button className="food-name" onClick={()=>setEditor({food})}>{food.name}</button><p>{food.serving}{food.serving_size!=null&&` · ${food.serving_size} ${food.basis==='per_100ml'?'ml':'g'}`} · {sources[food.source]}</p><small>{nutrientText(food.per_serving)}</small></div>
+    <div className="food-details"><button className="food-name" onClick={()=>setEditor({food})}>{food.name}</button><p>{food.serving}{food.basis!=='per_serving'&&food.serving_size!=null&&` · ${food.serving_size} ${food.basis==='per_100ml'?'ml':'g'}`} · {sources[food.source]}</p><small>{nutrientText(food.per_serving)}</small></div>
     <button className="button secondary small" aria-label={`记录${food.name}`} onClick={()=>setLogging(food)}><Plus size={15}/>记一餐</button>
   </li>)}</ul>:<section className="food-empty"><Utensils size={28}/><h2>{resource.data.foods.length?'没有匹配的食物':'还没有常吃的食物'}</h2><p>{resource.data.foods.length?'试试简称，或切换分类。':'把食堂餐盘照片或包装营养表发给 Agent，也可以手动添加。'}</p></section>)}
   {editor&&<FoodEditor food={editor.food} onClose={()=>setEditor(null)} onSaved={()=>{setEditor(null);resource.reload();setNotice('已保存到饮食库');}}/>}

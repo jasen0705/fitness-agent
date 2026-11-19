@@ -130,8 +130,9 @@ def invoke_action(route, parameters, request_key, source_quote=""):
                 body['source_text'] = source_quote
         value, errors = fields[0].validate(body, values, loc=("body",))
         if errors:
-            paths = [".".join(map(str, error["loc"])) for error in errors[:5]]
-            raise ValueError("业务参数格式无效："+"、".join(paths))
+            details = [f"{'.'.join(map(str, error['loc']))}: {error['msg'].removeprefix('Value error, ')}"
+                       for error in errors[:5]]
+            raise ValueError("业务参数格式无效：" + "；".join(details) + "。请修正原请求，不要用测试条目试写。")
         values[fields[0].name] = value
     elif body:
         raise ValueError("此业务入口不接受body")

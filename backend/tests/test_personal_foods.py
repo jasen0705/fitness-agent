@@ -1,6 +1,8 @@
 """合成饮食库贯通网页、正式 Agent 工具、餐次修订与历史。"""
 import json
 
+import pytest
+
 from test_agents import ScriptedProvider, call, run
 from test_nutrition_planning import app, client
 from test_system_actions import execute
@@ -65,6 +67,31 @@ def test_label_basis_conflicts_and_unknown_reference(client):
     record = {"kind": "meal", "event_date": "2026-10-17", "items": [item]}
     assert client.post(RECORDS, json={"request_id": "bad-food-01", "record": record}).status_code == 422
     assert client.get(RECORDS).json()["total"] == 0
+
+
+@pytest.mark.parametrize("size,serving", [(40, "一片 40 克"), (250, "一瓶 250 毫升"), (None, "一碗")])
+def test_agent_saves_per_serving_once_regardless_of_physical_size(app, client, size, serving):
+    """已按份计算的值不因附带重量或容量再缩放；重试不多出食物或餐次。"""
+    body = {"name": "合成常吃食品", "serving": serving, "serving_size": size, "basis": "per_serving",
+            "source": "label", "nutrition": {"protein": 6.5, "fat": 0, "kcal": 130}}
+    receipt = execute(app.state.db, "POST " + FOODS, {"body": body}, request="serving-size-save")["result"]
+    assert receipt["serving_size"] == size
+    assert receipt["per_serving"] == {"protein": 6.5, "fat": 0, "kcal": 130, "carbs": None}
+    assert client.post(FOODS, json=body).json()["id"] == receipt["id"]
+    updated = client.put(FOODS+"/"+receipt["id"], json={**body, "notes": "更正备注", "revision": 1}).json()
+    assert updated["serving_size"] == size and updated["per_serving"] == receipt["per_serving"]
+    assert len(client.get(FOODS).json()["foods"]) == 1 and client.get(RECORDS).json()["total"] == 0
+
+
+def test_agent_can_correct_a_missing_size_from_validation_feedback(app, client):
+    """正式工具回传缺哪一项和单位，原条目可按提示纠正。"""
+    body = {"name": "合成饮品", "serving": "一瓶", "basis": "per_100ml", "nutrition": {"protein": 4}, "source": "label"}
+    with pytest.raises(ValueError, match="serving_size.*毫升数"):
+        execute(app.state.db, "POST " + FOODS, {"body": body}, request="missing-volume")
+    assert client.get(FOODS).json()["foods"] == []
+    body["serving_size"] = 200
+    result = execute(app.state.db, "POST " + FOODS, {"body": body}, request="missing-volume")["result"]
+    assert result["per_serving"]["protein"] == 8
 
 
 def test_chat_import_then_log_from_returned_food(app, client):

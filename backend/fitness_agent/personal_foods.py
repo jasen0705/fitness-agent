@@ -29,8 +29,10 @@ class PersonalFood(StrictModel):
     name: Name
     category: Literal["food", "dish"] = "food"
     serving: Name = Field(description="一份是什么，例如一盒、一勺或一份食堂套餐")
-    basis: Literal["per_serving", "per_100g", "per_100ml"] = "per_serving"
-    serving_size: Size | None = None
+    basis: Literal["per_serving", "per_100g", "per_100ml"] = Field(
+        default="per_serving", description="nutrition 中数值的基准。优先保留包装基准；已经换算到每份时选 per_serving。")
+    serving_size: Size | None = Field(default=None, description=(
+        "每100克/毫升时必填一份的克数/毫升数。每份模式可附份量数值，单位写在 serving 中，不再换算。"))
     nutrition: ServingNutrition
     source: Literal["label", "estimate", "manual"]
     notes: str = Field(default="", max_length=500)
@@ -38,14 +40,20 @@ class PersonalFood(StrictModel):
     @model_validator(mode="after")
     def check_basis(self):
         """换算必须有对应单位的份量和至少一个营养值。"""
-        if (self.basis != "per_serving") != (self.serving_size is not None):
-            raise ValueError("按每百克或毫升录入时，请同时填写每份的克数或毫升数")
+        if self.basis != "per_serving" and self.serving_size is None:
+            unit = "克数" if self.basis == "per_100g" else "毫升数"
+            raise ValueError(f"{self.basis} 需要在 serving_size 填写一份的{unit}")
         if all(value is None for value in self.nutrition.model_dump().values()):
             raise ValueError("请至少填写一个营养值")
-        if self.serving_size and any(value is not None and value * self.serving_size / 100 > 10000
-                                     for value in self.nutrition.model_dump().values()):
+        if any(value is not None and value * self.serving_factor > 10000
+               for value in self.nutrition.model_dump().values()):
             raise ValueError("每份换算结果过大，请检查份量和单位")
         return self
+
+    @property
+    def serving_factor(self):
+        """基准决定是否换算；每份营养可同时带有单份重量或容量。"""
+        return 1 if self.basis == "per_serving" else self.serving_size / 100
 
 
 class FoodEdit(PersonalFood):
@@ -81,7 +89,7 @@ def register_personal_foods(app, db):
                     if not identity and all(row[k] == v for k, v in fields.items()):
                         return row
                     raise HTTPException(409, "已有同名食物，请编辑原条目或用不同名称区分")
-            factor = food.serving_size / 100 if food.serving_size is not None else 1
+            factor = food.serving_factor
             per_serving = {k: None if v is None else round(v * factor, 6)
                            for k, v in fields["nutrition"].items()}
             row = {**fields, "id": identity or uuid4().hex, "revision": (revision or 0) + 1,
