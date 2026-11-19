@@ -1,0 +1,16 @@
+.food-library{max-width:1000px;margin:0 auto;color:#252d3b}
+.food-library-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:24px 0 16px}
+.food-search{display:flex;align-items:center;gap:9px;width:min(100%,420px);padding:0 13px;border:1px solid #d9deea;border-radius:12px;background:white;color:#6c7589}
+.food-search:focus-within{outline:2px solid #6275c7;outline-offset:1px}
+.food-search input{min-width:0;width:100%;padding:12px 0;border:0;outline:0;background:transparent}
+.food-library-tools .text-button{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.food-filters{display:inline-flex;max-width:100%;margin:0 0 16px}
+.food-list{list-style:none;padding:0;margin:0;border-top:1px solid #e4e7ee}
+.food-list li{display:flex;align-items:center;gap:16px;padding:18px 2px;border-bottom:1px solid #e4e7ee}
+.food-symbol{display:grid;place-items:center;flex:0 0 44px;height:44px;border-radius:13px;color:#336e68;background:#eaf4f1}
+.food-symbol.dish{color:#986534;background:#f8efe3}
+.food-details{flex:1;min-width:0;overflow-wrap:anywhere}.food-name{font:inherit;font-weight:600;background:none;cursor:pointer;border:0;text-align:left;padding:0;color:inherit}
+.food-name:hover{text-decoration:underline}.food-details p{margin:4px 0;color:#596579;font-size:13px}.food-details small{color:#596579;font-variant-numeric:tabular-nums}
+.food-empty{text-align:center;padding:54px 12px;color:#566477;border:1px dashed #d5dce7;border-radius:15px}
+.food-empty h2{font-size:19px;margin:12px 0 4px}.food-empty p{font-size:14px;margin:6px 0}
+@media(max-width:600px){.food-list li{gap:9px}.food-symbol{flex-basis:32px;height:32px}.food-symbol svg{width:18px}.food-library .head-actions{flex-wrap:wrap}.food-library-tools{align-items:center}.food-list .button{white-space:nowrap}}

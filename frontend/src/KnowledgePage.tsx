@@ -47,7 +47,7 @@ export default function KnowledgePage({ threadId, onLibrary, onMeals, onAsk }: {
     <SectionHead eyebrow="KNOWLEDGE OPERATIONS" title="知识库" subtitle="管理训练资料，为每次回答提供依据。">
       <span className="count-display"><strong>{documents.data?.total ?? '—'}</strong><span>份训练资料</span></span>
       <button className="button secondary" onClick={onLibrary}><BookOpen size={16}/>动作资料库</button>
-      <button className="button secondary" onClick={onMeals}><Utensils size={16}/>饮食记录</button>
+      <button className="button secondary" onClick={onMeals}><Utensils size={16}/>饮食库</button>
     </SectionHead>
     <div className="knowledge-operations">
       <section className="workspace-card knowledge-retrieval-workspace"><header className="workspace-card-heading"><h2>检索知识</h2><Search size={19}/></header>

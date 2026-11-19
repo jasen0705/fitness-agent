@@ -10,6 +10,7 @@ import LibraryPage from './Library';
 import TrainingDashboard from './TrainingDashboard';
 import TrainingBoard from './TrainingBoard';
 import PersonalRecordsPage from './PersonalRecords';
+import FoodLibrary from './FoodLibrary';
 import XunjiBridge from './XunjiBridge';
 import { ArchitecturePage, EvaluationsPage } from './EngineeringPages';
 import KnowledgePage from './KnowledgePage';
@@ -20,7 +21,7 @@ import { navigationLabel, navigationOwner, primaryNav } from './navigation';
 import { Back, ErrorBox, id, Modal, useResource } from './ui';
 
 export default function App() {
-  // 四个主入口共用训练离开保护；知识库与动作资料库归入评测，饮食入口共用实际餐食记录。
+  // 四个主入口共用训练离开保护，饮食库与知识库内的入口共用个人食物目录。
   const [auth, setAuth] = useState<'loading' | 'login' | 'ready' | 'offline'>('loading');
   const [status, setStatus] = useState<Status | null>(null), [error, setError] = useState('');
   const [chatThread, setChatThread] = useState(() => sessionStorage.getItem('fitness-current-chat') || 'legacy');
@@ -106,6 +107,12 @@ export default function App() {
     // 打开训练记录或现场执行，不把其对话混入普通主题。
     requestNavigation({ tab: 'history', sessionId: session, historyFilter: destination.historyFilter });
   }
+  function askAgent(prompt: string) {
+    // 将导入或查询请求放入当前对话草稿，保留用户已经输入的内容。
+    const key = draftKey(`thread:${chatThread}`), previous = sessionStorage.getItem(key);
+    sessionStorage.setItem(key, previous ? `${previous}\n\n${prompt}` : prompt);
+    requestNavigation({ tab: 'chat', threadId: chatThread });
+  }
   const navigationProps = { current: { ...destination, threadId: chatThread }, threads: threads.data,
     error: threads.error, busy: navBusy, onNavigate: requestNavigation, onRetry: threads.reload };
 
@@ -131,15 +138,10 @@ export default function App() {
           <button type="button" aria-current={tab !== 'evaluations' ? 'location' : undefined} onClick={() => navigate('memory')}>知识库</button>
         </nav>}
         {(knowledgeMeals || tab === 'library') && <Back onClick={() => navigate('memory')}>返回知识库</Back>}
-        {tab === 'memory' && !knowledgeMeals && <KnowledgePage key={chatThread} threadId={chatThread} onLibrary={() => navigate('library')} onMeals={() => requestNavigation({tab:'memory',knowledgeSection:'meals'})} onAsk={prompt => {
-          // 只填入当前主题草稿并保留原输入，用户发送后才调用模型。
-          const key = draftKey(`thread:${chatThread}`), previous = sessionStorage.getItem(key);
-          sessionStorage.setItem(key, previous ? `${previous}\n\n${prompt}` : prompt);
-          requestNavigation({ tab: 'chat', threadId: chatThread });
-        }}/>}
+        {tab === 'memory' && !knowledgeMeals && <KnowledgePage key={chatThread} threadId={chatThread} onLibrary={() => navigate('library')} onMeals={() => requestNavigation({tab:'memory',knowledgeSection:'meals'})} onAsk={askAgent}/>}
         {tab === 'evaluations' && <EvaluationsPage/>}
-        {tab === 'board' && <TrainingBoard onNutrition={() => navigate('meals')} onChat={() => navigate('chat')} onRecords={() => navigate('analytics')} onImport={() => navigate('bridge')}/>}
-        {(tab === 'meals' || knowledgeMeals) && <PersonalRecordsPage mealsOnly/>}
+        {tab === 'board' && <TrainingBoard onNutrition={() => requestNavigation({tab:'meals',mealDiary:true})} onChat={() => navigate('chat')} onRecords={() => navigate('analytics')} onImport={() => navigate('bridge')}/>}
+        {(tab === 'meals' || knowledgeMeals) && (destination.mealDiary ? <><Back onClick={()=>navigate('meals')}>返回饮食库</Back><PersonalRecordsPage mealsOnly/></> : <FoodLibrary onImport={askAgent} onDiary={()=>requestNavigation({tab:'meals',mealDiary:true})}/>)}
         {tab === 'architecture' && <ArchitecturePage/>}
         {tab === 'plans' && (destination.planId ? <PlanPage key={destination.planId} planId={destination.planId} onBack={() => navigate('plans')} onOpen={planId => requestNavigation({ tab: 'plans', planId })} onSession={openSession}/> : <PlansPage onOpen={planId => requestNavigation({ tab: 'plans', planId })} filter={destination.planFilter || 'all'} onFilterChange={planFilter => requestNavigation({ tab: 'plans', planFilter })}/>)}
         {tab === 'library' && <LibraryPage mode={destination.libraryMode || 'saved'} onModeChange={libraryMode => requestNavigation({ tab: 'library', libraryMode })}/>}

@@ -6,11 +6,11 @@ export type HistoryFilter = 'all' | 'active' | 'completed' | 'deleted';
 export type LibraryMode = 'saved' | 'reference';
 export type ProfileSection = 'details' | 'services' | 'access';
 export type Destination = { tab: Tab; planId?: string; sessionId?: string; threadId?: string; newChat?: boolean;
-  planFilter?: PlanFilter; historyFilter?: HistoryFilter; libraryMode?: LibraryMode; profileSection?: ProfileSection; knowledgeSection?: 'meals' };
+  planFilter?: PlanFilter; historyFilter?: HistoryFilter; libraryMode?: LibraryMode; profileSection?: ProfileSection; knowledgeSection?: 'meals'; mealDiary?: boolean };
 export const primaryNav = [
   { id: 'chat', title: '对话', icon: MessageSquare },
   { id: 'board', title: '训练看板', icon: CalendarDays },
-  { id: 'meals', title: '饮食记录', icon: Utensils },
+  { id: 'meals', title: '饮食库', icon: Utensils },
   { id: 'evaluations', title: '评测', icon: ChartNoAxesCombined },
 ] as const;
 export type NavGroup = typeof primaryNav[number]['id'];
@@ -32,7 +32,8 @@ export function navigationLabel(destination: Destination): string {
   if (destination.tab === 'bridge') return '训记衔接';
   if (destination.tab === 'analytics') return '训练面板';
   if (destination.tab === 'personal') return '饮食与身体';
-  if (destination.tab === 'memory') return destination.knowledgeSection === 'meals' ? '饮食记录' : '知识库';
+  if (destination.tab === 'meals' && destination.mealDiary) return '饮食记录';
+  if (destination.tab === 'memory') return destination.knowledgeSection === 'meals' ? '饮食库' : '知识库';
   if (destination.tab === 'library') return destination.libraryMode === 'reference' ? '动作参考库' : '动作 Wiki';
   return primaryNav.find(item => item.id === destination.tab)?.title || '';
 }

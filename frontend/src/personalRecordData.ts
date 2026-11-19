@@ -3,6 +3,8 @@ export interface FoodPortion {
   protein_per_100g: number | null; carbs_per_100g: number | null; fat_per_100g: number | null;
   nutrition_source: string; estimated: boolean;
   food_ref?: {id:string;version:string};
+  library_ref?: {id:string;revision:number;servings:number};
+  per_serving?: Record<'kcal'|'protein'|'carbs'|'fat',number|null>;
 }
 interface RecordBase { event_date: string; use_for_planning: boolean }
 export interface MealRecord extends RecordBase { kind: 'meal'; meal: 'breakfast'|'lunch'|'dinner'|'snack'|'other'; items: FoodPortion[]; notes: string }
@@ -11,7 +13,7 @@ export interface BodyStatusRecord extends RecordBase { kind: 'body_status'; cate
 export type PersonalPayload = MealRecord | MeasurementRecord | BodyStatusRecord;
 export type RecordKind = PersonalPayload['kind'];
 export interface MacroTotal { known_grams: number|null; complete: boolean; known_items: number; total_grams: number|null }
-export interface PersonalRecord { id: string; revision: number; record: PersonalPayload; source_text: string; created_at: string; updated_at: string; deleted_at: string|null; totals?: Record<'protein'|'carbs'|'fat', MacroTotal> }
+export interface PersonalRecord { id: string; revision: number; record: PersonalPayload; source_text: string; created_at: string; updated_at: string; deleted_at: string|null; totals?: {known_energy_kcal?:number} & Record<'protein'|'carbs'|'fat', MacroTotal> }
 export interface PersonalRecordProposal { id: string; status: 'pending'|'confirmed'|'rejected'; record: PersonalPayload; source_quote: string; record_id: string|null; saved_record?: PersonalRecord;source_kind?:'text'|'image'|'audio';source_intake_id?:string }
 export interface PersonalRecordData { range: {start_date:string;end_date:string}; total:number; records:PersonalRecord[]; truncated:boolean; nutrition:Record<'protein'|'carbs'|'fat', {known_grams:number|null;recorded_meals_complete:boolean}>; recorded_meals:number }
 export const recordLabels = {meal:'饮食', measurement:'身体测量', body_status:'身体状况'};

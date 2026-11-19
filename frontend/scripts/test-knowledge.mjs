@@ -59,7 +59,7 @@ assert.equal(calls[0].body.content, '现在明确为22 kg。'); assert.ok(!('req
 state.length = 0; cursor = 0;
 let mealsOpened = 0;
 output = page.default({ threadId: 'legacy', onLibrary() {}, onMeals() { mealsOpened++; }, onAsk() {} });
-nodes(output).find(node => node.type === 'button' && node.props.children.includes('饮食记录')).props.onClick();
+nodes(output).find(node => node.type === 'button' && node.props.children.includes('饮食库')).props.onClick();
 assert.equal(mealsOpened, 1);
 nodes(output).find(node => node.props?.className?.startsWith('knowledge-row ')).props.onClick();
 cursor = 0; output = page.default({ threadId: 'legacy', onLibrary() {}, onAsk() {} });

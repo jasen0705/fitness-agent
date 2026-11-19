@@ -40,7 +40,7 @@ assert.equal(nav.navigationOwner('meals'), 'meals');
 assert.equal(nav.navigationOwner('library'), 'evaluations');
 assert.equal(nav.navigationOwner('memory'), 'evaluations');
 assert.equal(nav.navigationLabel({tab:'memory'}), '知识库');
-assert.equal(nav.navigationLabel({tab:'memory',knowledgeSection:'meals'}), '饮食记录');
+assert.equal(nav.navigationLabel({tab:'memory',knowledgeSection:'meals'}), '饮食库');
 assert.equal(nav.navigationOwner('evaluations'), 'evaluations');
 assert.equal(nav.navigationOwner('architecture'), 'chat');
 const sidebar = load('SidebarNavigation.tsx', { react, './navigation': nav });
@@ -49,7 +49,7 @@ const destinations = [];
 let navigation = sidebar.default({ current: { tab: 'chat', threadId: 'one' }, expanded: { chat: true },
   threads: [{ id: 'one', title: '现有对话' }], error: '', busy: false,
   onNavigate: value => destinations.push(value), onToggle() {}, onRetry() {} });
-assert.match(text(navigation), /新对话.*工作空间.*对话.*训练看板.*饮食记录.*评测.*最近对话.*现有对话.*训练与系统/s);
+assert.match(text(navigation), /新对话.*工作空间.*对话.*训练看板.*饮食库.*评测.*最近对话.*现有对话.*训练与系统/s);
 assert.ok(!text(navigation).includes('视频'));
 for (const label of ['候选与方案', '实际训练记录', '饮食与身体', '架构与权限']) assert.ok(text(navigation).includes(label));
 nodes(navigation).find(node => node.props?.['aria-label'] === '新建对话').props.onClick();

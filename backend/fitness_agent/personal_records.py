@@ -10,10 +10,12 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 from pydantic import Field, field_validator, model_serializer, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from .db import encode, now
 from .food_catalog import MACROS, FoodReference, food_detail
 from .models import StrictModel
+from .personal_foods import LibraryReference, ServingNutrition, bind_meal_servings, register_personal_foods
 from .training_analytics import TrainingWindow, shanghai_today
 
 LOCAL_OWNER = "local"
@@ -32,10 +34,17 @@ class FoodPortion(StrictModel):
     nutrition_source: str = Field(default="", max_length=300)
     estimated: Annotated[bool, Field(strict=True)] = True
     food_ref: FoodReference | None = None
+    library_ref: LibraryReference | None = None
+    # 网页修订可带回只读快照，写入时从库重建；Agent 参数只需展示引用和份数。
+    per_serving: SkipJsonSchema[ServingNutrition | None] = None
 
     @model_validator(mode="after")
     def verified_food_reference(self):
         """食物库关联由服务端重验；冲突拒绝，通用成分不冒充本人食物的实测值。"""
+        if self.per_serving is not None and self.library_ref is None:
+            raise ValueError("每份快照需要关联饮食库条目")
+        if self.library_ref is not None and self.food_ref is not None:
+            raise ValueError("请选择一种食物来源")
         if self.food_ref is not None:
             item = food_detail(self.food_ref.id, self.food_ref.version)
             for key in MACROS:
@@ -52,6 +61,10 @@ class FoodPortion(StrictModel):
         result = handler(self)
         if self.food_ref is None:
             result.pop('food_ref', None)
+        if self.library_ref is None:
+            result.pop('library_ref', None)
+        if self.per_serving is None:
+            result.pop('per_serving', None)
         return result
 
     @field_validator("name")
@@ -158,9 +171,20 @@ def meal_totals(record):
     """代码按份量计算三大营养素；部分已知与整餐完整值分别返回。"""
     items = record["items"]
     result = {"items": len(items), "estimated_items": sum(item["estimated"] for item in items)}
+    energies = [item["per_serving"]["kcal"] * item["library_ref"]["servings"] for item in items
+                if item.get("library_ref") and item["per_serving"].get("kcal") is not None]
+    if energies:
+        result["known_energy_kcal"] = round(sum(energies), 4)
     for macro in ("protein", "carbs", "fat"):
-        known = [item for item in items if item["grams"] is not None and item[f"{macro}_per_100g"] is not None]
-        subtotal = round(sum(item["grams"] * item[f"{macro}_per_100g"] / 100 for item in known), 4)
+        known = []
+        for item in items:
+            if item.get("library_ref"):
+                amount = item["per_serving"][macro]
+                if amount is not None:
+                    known.append(amount * item["library_ref"]["servings"])
+            elif item["grams"] is not None and item[f"{macro}_per_100g"] is not None:
+                known.append(item["grams"] * item[f"{macro}_per_100g"] / 100)
+        subtotal = round(sum(known), 4)
         result[macro] = {"known_grams": subtotal if known else None, "complete": len(known) == len(items),
                          "known_items": len(known), "total_grams": subtotal if len(known) == len(items) else None}
     return result
@@ -202,6 +226,7 @@ def active_meal_refs(db, identities, *, limit=3, include_deleted=False):
 def _create(conn, body):
     """同一幂等请求只生成一条事实；修订后重试原请求仍返回当前版本。"""
     payload = body.record.model_dump(mode="json")
+    bind_meal_servings(conn, payload)
     original = encode(payload)
     previous = conn.execute("SELECT * FROM personal_records WHERE owner_id=? AND request_id=?",
                             (LOCAL_OWNER, body.request_id)).fetchone()
@@ -315,6 +340,8 @@ class AdoptPersonalProposal(StrictModel):
 
 def register_personal_records(app, db):
     """鉴权由应用统一提供，界面与 Agent 共用事实写入、版本和恢复规则。"""
+    register_personal_foods(app, db)
+
     @app.post("/api/personal-records")
     def create(body: NewPersonalRecord):
         """明确录入一次事实，重试不累加。"""
@@ -409,6 +436,7 @@ def register_personal_records(app, db):
 def _revise(conn, old, payload, deleted_at, reason):
     """同一事务更新当前事实与修订快照，避免更正与统计状态分离。"""
     before = public_record(old)
+    bind_meal_servings(conn, payload)
     revision, at = old["revision"] + 1, now()
     conn.execute("UPDATE personal_records SET payload=?,event_date=?,revision=?,updated_at=?,deleted_at=? "
                  "WHERE owner_id=? AND id=?", (encode(payload), payload["event_date"], revision, at, deleted_at, LOCAL_OWNER, old["id"]))
