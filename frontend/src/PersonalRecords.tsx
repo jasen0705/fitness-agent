@@ -81,9 +81,10 @@ function RecordEntry({row,onChanged,onEdit}:{row:PersonalRecord;onChanged:()=>vo
     {action.feedback}<div className="adjustment-actions">{!row.deleted_at&&<button className="text-button" disabled={action.busy} onClick={onEdit}>更正记录</button>}<button className={`text-button ${row.deleted_at?'':'danger'}`} disabled={action.busy} onClick={()=>void action.act(async()=>{await post(`/personal-records/${row.id}/${row.deleted_at?'restore':'delete'}`,{revision:row.revision});onChanged();})}>{row.deleted_at?'恢复记录':'移至已删除'}</button></div></article>;
 }
 
-export default function PersonalRecordsPage() {
-  // 饮食、测量与敏感身体记录分开浏览，时间窗口与 Agent 共用权威数据。
-  const [kind,setKind]=useState<RecordKind>('meal'), [period,setPeriod]=useState<AnalyticsPeriod>('month'), [anchor,setAnchor]=useState(today);
+export default function PersonalRecordsPage({mealsOnly=false}:{mealsOnly?:boolean}={}) {
+  // 饮食入口只查询餐食；综合记录保留身体分类。两处编辑同一条记录及其修订版本。
+  const [selectedKind,setKind]=useState<RecordKind>('meal'), [period,setPeriod]=useState<AnalyticsPeriod>('month'), [anchor,setAnchor]=useState(today);
+  const kind=mealsOnly?'meal':selectedKind;
   const [deleted,setDeleted]=useState(false), [editor,setEditor]=useState<{initial?:PersonalRecord;proposal?:PersonalRecordProposal}|null>(null);
   const [nutritionRefresh,setNutritionRefresh]=useState(0);
   const range=analyticsRange(period,anchor), params=new URLSearchParams({start_date:range.start_date,end_date:range.end_date,kind,include_deleted:String(deleted),limit:'200'}).toString();
@@ -104,13 +105,13 @@ export default function PersonalRecordsPage() {
     if(nextRange.start_date!==range.start_date||nextRange.end_date!==range.end_date)resource.setData(null);
     setAnchor(next);
   }
-  return <div className="personal-records"><SectionHead eyebrow="YOUR DAILY RECORD" title="饮食与身体" subtitle="把每天的变化留下来，让建议有据可依。"><button className="button primary" onClick={()=>setEditor({})}><Plus size={16}/>新增记录</button></SectionHead>
-    <div className="personal-toolbar"><div className="segmented" role="group" aria-label="记录类型">{Object.entries(recordLabels).map(([key,label])=><button key={key} aria-pressed={kind===key} className={kind===key?'active':''} onClick={()=>changeKind(key as RecordKind)}>{label}</button>)}</div><label className="personal-check"><input type="checkbox" checked={deleted} onChange={e=>{resource.setData(null);setDeleted(e.target.checked);}}/><span>包含已删除</span></label></div>
+  return <div className="personal-records"><SectionHead eyebrow={mealsOnly?undefined:'YOUR DAILY RECORD'} title={mealsOnly?'饮食记录':'饮食与身体'} subtitle={mealsOnly?undefined:'把每天的变化留下来，让建议有据可依。'}><button className="button primary" onClick={()=>setEditor({})}><Plus size={16}/>{mealsOnly?'记一餐':'新增记录'}</button></SectionHead>
+    <div className="personal-toolbar">{!mealsOnly&&<div className="segmented" role="group" aria-label="记录类型">{Object.entries(recordLabels).map(([key,label])=><button key={key} aria-pressed={kind===key} className={kind===key?'active':''} onClick={()=>changeKind(key as RecordKind)}>{label}</button>)}</div>}<label className="personal-check"><input type="checkbox" checked={deleted} onChange={e=>{resource.setData(null);setDeleted(e.target.checked);}}/><span>包含已删除</span></label></div>
     <div className="personal-period"><label><span>查看范围</span><select value={period} onChange={e=>{resource.setData(null);setPeriod(e.target.value as AnalyticsPeriod);}}><option value="day">日</option><option value="week">周</option><option value="month">月</option><option value="year">年</option></select></label><button className="icon-button" aria-label="上一时段" onClick={()=>changeDay(shiftAnalyticsDate(period,anchor,-1))}><ArrowLeft size={16}/></button><label><span>查看日期</span><input type="date" required value={anchor} onInput={e=>{if(e.currentTarget.value)changeDay(e.currentTarget.value);}} onChange={e=>{if(e.target.value)changeDay(e.target.value);}}/></label><button className="icon-button" aria-label="下一时段" onClick={()=>changeDay(shiftAnalyticsDate(period,anchor,1))}><ArrowRight size={16}/></button></div>
     <p className="muted">{range.start_date} 至 {range.end_date}{data&&` · ${data.total} 条记录`}</p>
     {kind==='body_status'&&<p className="personal-privacy">身体状况默认仅保存。勾选允许后，Agent 才能查询并用于建议；已解除、未来或过期的状况不会作为当前限制。</p>}
-    {kind==='meal'&&<NutritionPlanner day={anchor} refreshKey={nutritionRefresh} onSelectDay={changeDay}/>}
-    {kind==='meal'&&<PersonalIntakes day={anchor} refreshKey={nutritionRefresh} onProposal={proposal=>setEditor({proposal})}/>}
+    {!mealsOnly&&kind==='meal'&&<NutritionPlanner day={anchor} refreshKey={nutritionRefresh} onSelectDay={changeDay}/>}
+    {!mealsOnly&&kind==='meal'&&<PersonalIntakes day={anchor} refreshKey={nutritionRefresh} onProposal={proposal=>setEditor({proposal})}/>}
     <ErrorBox error={resource.error}/>{resource.error&&<button className="text-button" onClick={reload}>重新加载</button>}{!data&&!resource.error&&<Loading/>}
     {data&&kind==='meal'&&<div className="personal-nutrition-summary">{Object.entries(macroLabels).map(([key,label])=>{const total=data.nutrition[key as keyof typeof macroLabels];return <div key={key}><span>{label} · 已知摄入</span><strong>{amount(total.known_grams)}<small>{total.known_grams==null?'':' g'}</small></strong><span>{total.recorded_meals_complete?'已记餐成分完整':'记录或成分待补充'}</span></div>;})}<p>统计 {data.recorded_meals} 餐；缺餐和未知成分未按零计，不能据此认定全天摄入完整。</p></div>}
     {data?.records.map(row=><RecordEntry key={`${row.id}:${row.revision}`} row={row} onChanged={reload} onEdit={()=>setEditor({initial:row})}/>)}{data&&!data.total&&<div className="personal-empty"><p>这段时间还没有{recordLabels[kind]}记录。</p><button className="button secondary" onClick={()=>setEditor({})}>记下第一条</button></div>}

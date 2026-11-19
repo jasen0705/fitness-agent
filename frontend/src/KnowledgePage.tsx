@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { BookOpen, FileText, Search, Upload, Pencil, ArrowUpRight, Trash2, RefreshCw } from 'lucide-react';
+import { BookOpen, FileText, Search, Upload, Pencil, ArrowUpRight, Trash2, RefreshCw, Utensils } from 'lucide-react';
 import { api, post, put } from './api';
 import { MemoryRetrievalPage } from './EngineeringPages';
 import type { Architecture } from './engineeringTypes';
@@ -27,8 +27,8 @@ export async function readKnowledgeFile(file: File) {
   return { title: file.name.replace(/\.(txt|md)$/i, '').slice(0, 120), content };
 }
 
-export default function KnowledgePage({ threadId, onLibrary, onAsk }: {
-  threadId: string; onLibrary: () => void; onAsk: (prompt: string) => void;
+export default function KnowledgePage({ threadId, onLibrary, onMeals, onAsk }: {
+  threadId: string; onLibrary: () => void; onMeals: () => void; onAsk: (prompt: string) => void;
 }) {
   // 检索与添加并排，文档版本维护和个人授权继续使用原有独立流程。
   const [category, setCategory] = useState(''), [offset, setOffset] = useState(0), [selected, setSelected] = useState('');
@@ -47,6 +47,7 @@ export default function KnowledgePage({ threadId, onLibrary, onAsk }: {
     <SectionHead eyebrow="KNOWLEDGE OPERATIONS" title="知识库" subtitle="管理训练资料，为每次回答提供依据。">
       <span className="count-display"><strong>{documents.data?.total ?? '—'}</strong><span>份训练资料</span></span>
       <button className="button secondary" onClick={onLibrary}><BookOpen size={16}/>动作资料库</button>
+      <button className="button secondary" onClick={onMeals}><Utensils size={16}/>饮食记录</button>
     </SectionHead>
     <div className="knowledge-operations">
       <section className="workspace-card knowledge-retrieval-workspace"><header className="workspace-card-heading"><h2>检索知识</h2><Search size={19}/></header>

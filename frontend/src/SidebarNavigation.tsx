@@ -11,7 +11,7 @@ export default function SidebarNavigation({ current, threads, error, busy, scope
   // 主入口与历史分区排列，训练业务收在可直接打开的次级导航中。
   const [showAll, setShowAll] = useState(false);
   const visibleThreads = showAll ? threads : threads?.slice(0, 5);
-  const secondary = !primaryNav.some(item => item.id === current.tab);
+  const secondary = navigationOwner(current.tab) !== 'evaluations' && !primaryNav.some(item => item.id === current.tab);
   return <nav className="sidebar-nav" aria-label={scope === 'desktop' ? '主导航' : '展开导航'}>
     <button type="button" className="rail-new-chat" aria-label="新建对话" disabled={busy} onClick={() => onNavigate({ tab: 'chat', newChat: true })}>
       {busy ? <LoaderCircle className="spin" size={17}/> : <Plus size={17}/>}<span>新对话</span>
@@ -27,7 +27,7 @@ export default function SidebarNavigation({ current, threads, error, busy, scope
       {!!threads && threads.length > 5 && <button type="button" className="nav-history-more" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}><ChevronDown size={12}/>{showAll ? '收起历史' : `展开更多 · ${threads.length - 5}`}</button>}
     </section>
     <details className="business-links" open={secondary} aria-label="业务与系统入口"><summary>训练与系统<ChevronDown size={12}/></summary>{([
-      ['plans', '候选与方案'], ['history', '实际训练记录'], ['analytics', '训练趋势'], ['personal', '饮食与身体'], ['bridge', '训记衔接'], ['library', '动作资料库'], ['architecture', '架构与权限'], ['profile', '个人设置'],
+      ['plans', '候选与方案'], ['history', '实际训练记录'], ['analytics', '训练趋势'], ['personal', '饮食与身体'], ['bridge', '训记衔接'], ['architecture', '架构与权限'], ['profile', '个人设置'],
     ] as const).map(([tab, label]) => <button key={tab} className={`nav-child ${current.tab === tab ? 'selected' : ''}`} aria-current={current.tab === tab ? 'page' : undefined} onClick={() => onNavigate({ tab })}>{label}</button>)}</details>
   </nav>;
 }

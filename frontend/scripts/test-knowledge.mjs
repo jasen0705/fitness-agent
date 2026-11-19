@@ -57,7 +57,10 @@ assert.equal(calls[0].path, '/knowledge/knowledge%3Asample'); assert.equal(calls
 assert.equal(calls[0].body.content, '现在明确为22 kg。'); assert.ok(!('request_id' in calls[0].body));
 
 state.length = 0; cursor = 0;
-output = page.default({ threadId: 'legacy', onLibrary() {}, onAsk() {} });
+let mealsOpened = 0;
+output = page.default({ threadId: 'legacy', onLibrary() {}, onMeals() { mealsOpened++; }, onAsk() {} });
+nodes(output).find(node => node.type === 'button' && node.props.children.includes('饮食记录')).props.onClick();
+assert.equal(mealsOpened, 1);
 nodes(output).find(node => node.props?.className?.startsWith('knowledge-row ')).props.onClick();
 cursor = 0; output = page.default({ threadId: 'legacy', onLibrary() {}, onAsk() {} });
 const selectedDetail = nodes(output).find(node => node.props?.identity === sample.id);

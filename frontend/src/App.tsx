@@ -17,10 +17,10 @@ import type { TrainingPending } from './Training';
 import type { ChatThread, Status } from './types';
 import type { Destination, Tab } from './navigation';
 import { navigationLabel, navigationOwner, primaryNav } from './navigation';
-import { ErrorBox, id, Modal, useResource } from './ui';
+import { Back, ErrorBox, id, Modal, useResource } from './ui';
 
 export default function App() {
-  // 工作区连接对话、训练看板、知识库和评测；看板旧分享链接统一进入正式总览，保留训练离开门禁。
+  // 四个主入口共用训练离开保护；知识库与动作资料库归入评测，饮食入口共用实际餐食记录。
   const [auth, setAuth] = useState<'loading' | 'login' | 'ready' | 'offline'>('loading');
   const [status, setStatus] = useState<Status | null>(null), [error, setError] = useState('');
   const [chatThread, setChatThread] = useState(() => sessionStorage.getItem('fitness-current-chat') || 'legacy');
@@ -34,6 +34,8 @@ export default function App() {
   const [threadReady,setThreadReady] = useState(false);
   const threads = useResource<ChatThread[]>(() => auth === 'ready' ? api('/chat/threads') : Promise.resolve([]), auth);
   const { tab, sessionId } = destination;
+  const evaluationArea = navigationOwner(tab) === 'evaluations';
+  const knowledgeMeals = tab === 'memory' && destination.knowledgeSection === 'meals';
 
   async function check() {
     // 直接使用私密入口建立的设备 Cookie，无须手工输入凭据。
@@ -117,21 +119,27 @@ export default function App() {
     </aside>
     <div className="workspace">
       <header className="topbar"><div className="mobile-brand"><button className="mobile-menu-button" aria-label="展开导航与对话历史" onClick={() => setDrawer(true)}><Menu size={20}/></button><Brand/></div>
-        <span className="breadcrumb">工作空间<ChevronRight size={13}/><strong>{navigationLabel(destination)}</strong></span>
+        <span className="breadcrumb">工作空间<ChevronRight size={13}/>{evaluationArea && tab !== 'evaluations' && <>评测<ChevronRight size={13}/></>}{(knowledgeMeals || tab === 'library') && <>知识库<ChevronRight size={13}/></>}<strong>{navigationLabel(destination)}</strong></span>
         <div className="topbar-tools"><span className="connection-status"><i/>已连接</span><span className="runtime-chip">{status?.execution_mode === 'scripted_offline' ? '离线脚本' : 'Python · LangGraph'}</span><button className="icon-button" aria-label="服务与连接设置" onClick={() => navigate('profile')}><SlidersHorizontal size={17}/></button></div>
       </header>
       <main className={`main-content ${tab==='chat'?'chat-content':''}`} id="main-content"><ErrorBox error={navError}/>{status?.execution_mode==='scripted_offline'&&<details className="demo-mode-banner"><summary>离线脚本演示 <span>合成数据</span></summary><p>固定脚本驱动，非自由模型回答。工具与业务接口执行真实代码，不调用外部模型。</p></details>}
-        {status && !status.chat_configured && status.execution_mode !== 'scripted_offline' && tab !== 'profile' && tab !== 'board' && <button className="configuration-banner" onClick={() => navigate('profile')}><span>对话模型尚未配置 · 请先查看服务设置</span><span>查看配置<ArrowRight size={14}/></span></button>}
+        {status && !status.chat_configured && status.execution_mode !== 'scripted_offline' && tab !== 'profile' && tab !== 'board' && tab !== 'meals' && !knowledgeMeals && <button className="configuration-banner" onClick={() => navigate('profile')}><span>对话模型尚未配置 · 请先查看服务设置</span><span>查看配置<ArrowRight size={14}/></span></button>}
         {tab === 'chat' && !threadReady && <><ErrorBox error={threads.error}/><p>{threads.error || navError ? '任务空间尚未就绪，请重新读取。' : '准备空白任务空间…'}</p>{(threads.error || navError) && <button className="button secondary" onClick={threads.reload}>重新读取主题</button>}</>}
         {tab === 'chat' && threadReady && <ChatHome key={chatThread} threadId={chatThread} demoTasks={status?.demo_tasks} onThread={threadId=>requestNavigation({tab:'chat',threadId})} onHistoryChange={threads.reload} onSession={openSession}/>}
-        {tab === 'memory' && <KnowledgePage key={chatThread} threadId={chatThread} onLibrary={() => requestNavigation({ tab: 'library' })} onAsk={prompt => {
+        {evaluationArea && <nav className="evaluation-sections" aria-label="评测栏目">
+          <button type="button" aria-current={tab === 'evaluations' ? 'page' : undefined} onClick={() => navigate('evaluations')}>评测报告</button>
+          <button type="button" aria-current={tab !== 'evaluations' ? 'location' : undefined} onClick={() => navigate('memory')}>知识库</button>
+        </nav>}
+        {(knowledgeMeals || tab === 'library') && <Back onClick={() => navigate('memory')}>返回知识库</Back>}
+        {tab === 'memory' && !knowledgeMeals && <KnowledgePage key={chatThread} threadId={chatThread} onLibrary={() => navigate('library')} onMeals={() => requestNavigation({tab:'memory',knowledgeSection:'meals'})} onAsk={prompt => {
           // 只填入当前主题草稿并保留原输入，用户发送后才调用模型。
           const key = draftKey(`thread:${chatThread}`), previous = sessionStorage.getItem(key);
           sessionStorage.setItem(key, previous ? `${previous}\n\n${prompt}` : prompt);
           requestNavigation({ tab: 'chat', threadId: chatThread });
         }}/>}
         {tab === 'evaluations' && <EvaluationsPage/>}
-        {tab === 'board' && <TrainingBoard onNutrition={() => navigate('personal')} onChat={() => navigate('chat')} onRecords={() => navigate('analytics')} onImport={() => navigate('bridge')}/>}
+        {tab === 'board' && <TrainingBoard onNutrition={() => navigate('meals')} onChat={() => navigate('chat')} onRecords={() => navigate('analytics')} onImport={() => navigate('bridge')}/>}
+        {(tab === 'meals' || knowledgeMeals) && <PersonalRecordsPage mealsOnly/>}
         {tab === 'architecture' && <ArchitecturePage/>}
         {tab === 'plans' && (destination.planId ? <PlanPage key={destination.planId} planId={destination.planId} onBack={() => navigate('plans')} onOpen={planId => requestNavigation({ tab: 'plans', planId })} onSession={openSession}/> : <PlansPage onOpen={planId => requestNavigation({ tab: 'plans', planId })} filter={destination.planFilter || 'all'} onFilterChange={planFilter => requestNavigation({ tab: 'plans', planFilter })}/>)}
         {tab === 'library' && <LibraryPage mode={destination.libraryMode || 'saved'} onModeChange={libraryMode => requestNavigation({ tab: 'library', libraryMode })}/>}
