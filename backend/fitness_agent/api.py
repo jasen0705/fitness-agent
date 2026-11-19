@@ -691,17 +691,20 @@ def create_app(settings: Settings | None = None, *, run_workers=True, frontend_d
         return {'status': 'ok'}
 
     dist = frontend_dir or PROJECT_ROOT / "frontend" / "dist"
+    static = StaticFiles(directory=dist, check_dir=False)
     if dist.is_dir():
         app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
 
     @app.get("/{path:path}")
-    def frontend(path: str):
-        """返回前端单页应用的入口文件。"""
+    async def frontend(path: str, request: Request):
+        """直接提供 PWA 安装与更新文件，页面导航使用单页应用入口。"""
         if path.startswith("api/"):
             raise HTTPException(404, "接口不存在")
         if not (dist / "index.html").is_file():
             return JSONResponse({"detail": "请运行 scripts/setup.ps1 构建前端"}, status_code=503)
-        return FileResponse(dist / "index.html")
+        if path == "manifest.webmanifest" or path.endswith((".png", ".js")):
+            return await static.get_response(path, request.scope)
+        return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
 
     from .system_actions import bind_system_actions
     bind_system_actions(app, db)

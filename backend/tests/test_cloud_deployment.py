@@ -14,6 +14,26 @@ def client(tmp_path):
     return TestClient(create_app(settings, run_workers=False))
 
 
+def test_local_pwa_files_do_not_fall_back_to_html(tmp_path):
+    """浏览器更新所需的静态文件返回原内容，缺失文件与未知 API 都返回 404。"""
+    dist = tmp_path / 'dist'
+    (dist / 'assets').mkdir(parents=True)
+    (dist / 'index.html').write_text('app shell', encoding='utf-8')
+    for name in ('sw.js', 'workbox-build.js', 'manifest.webmanifest', 'icons/pwa-192.png'):
+        resource = dist / name
+        resource.parent.mkdir(exist_ok=True)
+        resource.write_bytes(name.encode())
+    settings = Settings(_env_file=None, data_dir=tmp_path / 'data')
+    app = create_app(settings, frontend_dir=dist, run_workers=False, require_access_code=False)
+    with TestClient(app) as browser:
+        for path in ('sw.js', 'workbox-build.js', 'manifest.webmanifest', 'icons/pwa-192.png'):
+            assert browser.get('/' + path).content == path.encode()
+        assert browser.get('/missing.js').status_code == 404
+        assert browser.get('/api/missing.js').status_code == 404
+        page = browser.get('/board')
+        assert page.text == 'app shell' and page.headers['cache-control'] == 'no-cache'
+
+
 def test_pwa_preflight_and_authenticated_read(client):
     """预检不需要访问码，实际读取必须同时满足来源与访问码。"""
     headers = {'Origin': 'https://lianji.example'}
