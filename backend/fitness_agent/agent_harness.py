@@ -28,7 +28,7 @@ class AgentHarness:
     @staticmethod
     def allowed_tools(agent):
         """角色目录用于专长选择；所有角色都拥有系统业务执行入口，不再等待本人点击。"""
-        tools = frozenset(CATALOG)-PROGRAM_TOOLS-PERSONAL_TRAINING_TOOLS-{"get_nutrition_state", "get_nutrition_plan_proposal", "propose_nutrition_plan", "get_training_calendar", "get_training_schedule", "get_training_schedule_proposal", "propose_training_schedule", "get_training_nutrition_move", "propose_training_nutrition_move", "prepare_training_nutrition_move"} if agent == "coordinator" else SPECIALISTS[agent].tools - {'record_training_attachment'}
+        tools = frozenset(CATALOG)-PROGRAM_TOOLS-PERSONAL_TRAINING_TOOLS-{"get_nutrition_plan_proposal", "propose_nutrition_plan", "get_training_calendar", "get_training_schedule", "get_training_schedule_proposal", "propose_training_schedule", "get_training_nutrition_move", "propose_training_nutrition_move", "prepare_training_nutrition_move"} if agent == "coordinator" else SPECIALISTS[agent].tools - {'record_training_attachment'}
         return tools | SYSTEM_TOOLS
 
     @classmethod

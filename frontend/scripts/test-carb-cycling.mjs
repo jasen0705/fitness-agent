@@ -56,6 +56,16 @@ failure=new Error('饮食依据已变化');save().props.onClick();await pending;
 assert.equal(saved,0);assert.ok(save());
 failure=null;save().props.onClick();await pending;
 assert.equal(calls.at(-1).path,'/nutrition/proposals/cycling%2Fpreview/confirm');assert.equal(saved,1);
+// 追加两天会更新自动结束日，第八、九天的选择随真实表单一起发送。
+for(let day=0;day<2;day++){
+  render().find(node=>node.type==='button'&&node.props.children==='增加一天').props.onClick();
+}
+assert.equal(render().filter(node=>node.type==='select').length,9);
+render().find(node=>node.props?.['aria-label']==='第9天日型').props.onChange({target:{value:'low'}});
+await submit();
+assert.equal(calls.at(-2).body.end_date,'2026-11-13');
+assert.equal(calls.at(-2).body.cycle.length,9);
+assert.equal(calls.at(-2).body.cycle.at(-1),'low');
 // 提交期间禁用输入；错误权重和无余额在发请求前用可读信息提示。
 busy=true;assert.equal(render().find(node=>node.type==='fieldset').props.disabled,true);busy=false;
 render().find(node=>node.type==='input'&&node.props['aria-label']==='低碳日权重').props.onChange({target:{value:'1.5'}});

@@ -25,7 +25,8 @@ export default function BoardNutrition({day,plan,onEdit,onRecords}:{day?:Nutriti
     <header className="tb-panel-head"><div><p className="tb-eyebrow">NUTRITION / 每日补给</p><h2>饮食计划 <span className="tb-diet-tag" data-kind={kind}>{dietDayLabel(day)}</span></h2></div><Utensils size={20}/></header>
     {day?.target?<>
       <div className="tb-energy"><div><span>目标热量</span><strong>{boardNumber(energy)}<small>kcal</small></strong></div><Flame size={34} strokeWidth={1.3}/></div>
-      <p className="tb-plan-name">{plan?.title||'当天饮食目标'}</p>
+      <p className="tb-plan-name">{plan?.title||'当天饮食目标'}{plan&&plan.cycle.length>1&&day.calendar?.cycle_offset!=null&&
+        <small> · 周期第 {day.calendar.cycle_offset+1} / {plan.cycle.length} 天</small>}</p>
       <div className="tb-macros">{(['protein','carbs','fat'] as Macro[]).map(macro=>{
         const actual=day.actual[macro],target=day.target![macro],known=actual.known_grams;
         return <div className="tb-macro" key={macro} data-macro={macro}>

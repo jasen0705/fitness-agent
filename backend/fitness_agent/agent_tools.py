@@ -15,6 +15,7 @@ from .longitudinal_context import LongitudinalQuery, longitudinal_context
 from .memory import MemoryProposal, MemoryQuery, active_memories, propose_memory
 from .models import StrictModel, TrainingSet
 from .nutrition_planning import (
+    AgentCarbCyclePlan,
     CarbCycleCalculation,
     NutritionProposal,
     NutritionWindow,
@@ -195,7 +196,8 @@ CATALOG = {
     "get_longitudinal_context": (LongitudinalQuery, "按领域读取整个日期窗口统计，summary一次即全量，不需补查月页。选择training/nutrition/measurements；默认month_limit=0只给统计，用户需要逐月趋势时才设1到12并分页。返回context_version和原记录定位；长期复盘优先于反复读取大量明细。只包含实际且已授权资料，不含病史/体态原文。未来日期裁到今天。营养小计与完整全天均值分开，体重变化不证明增肌，容量不是强度。饮食领域由nutrition子Agent查询；下一次参数仍查get_next_training，安排前仍查当前限制。"),
     "search_foods": (FoodSearch, "只读检索7793条固定USDA SR Legacy食物，每100克含量、原始英文、生熟做法与版本。支持中文辅助词或FDC编号，多个结果不能自动认定身份；无匹配保留未知，不猜国内菜式配方。food_ref只填已核对条目的id/version，代码绑定成分，通用库仍属估计，不证明实称克数或实际吃过。"),
     "get_nutrition_state": (NutritionWindow, "读取明确日期范围的饮食目标、实际宏量、摄入完整性、已采用周期、画像与已授权适用限制，返回context_version。准备目标前必须查拟安排的整个日期范围。limit只限制日明细，统计覆盖完整窗口。未记录不能当零，模型不能声明全天记全。"),
-    "calculate_carb_cycle": (CarbCycleCalculation, "计算碳循环逐日目标和总量：平均热量、固定蛋白质/脂肪、七天日型及可调权重。按实际日期归一化；未知不猜，权重非营养推荐。不写入；保存另用同范围饮食状态和候选，用户采用。"),
+    "calculate_carb_cycle": (CarbCycleCalculation, "仅评估碳循环逐日目标，不写入。输入平均热量、固定蛋白质/脂肪及按序排列的1至28天日型。"),
+    "apply_carb_cycle": (AgentCarbCyclePlan, "明确要求保存碳循环时，先用get_nutrition_state读取拟安排范围，再直接计算并写入饮食计划。仅评估不调用。"),
     "propose_nutrition_plan": (NutritionProposal, "准备饮食草稿，绑定同日期范围get_nutrition_state版本和本轮source_quote。续改先读候选，based_on及完整plan保留未改字段和日期。单日换型只查该日，用day/day_type复用已采用克数。此工具不采用；要求保存可用system_action直接采用或设置目标，历史更正也走正式接口。"),
     "get_nutrition_plan_proposal": (Identity, "读取本主题饮食候选的当前状态和是否仍可采用；confirmed不表示每一天仍使用此目标，当前日历另查get_nutrition_state。"),
     "get_training_calendar": (CalendarWindow, "按日期范围SQL分页查已采用排期，非实际记录；同日可多张训练单。"),
@@ -243,7 +245,7 @@ CATALOG = {
 }
 READ_TOOLS = frozenset(CATALOG) - PERSONAL_TRAINING_TOOLS - {"record_training_attachment", "prepare_training", "propose_training_update", "propose_next_training", "propose_change", "propose_record", "show_import", "show_rest", "propose_memory", "propose_personal_record", "propose_nutrition_plan", "propose_training_schedule", "propose_training_nutrition_move", "get_training_nutrition_move", "prepare_training_nutrition_move"}
 # 只读指标包含营养专属查询，但共享角色权限仍使用READ_TOOLS。
-READ_TOOLS -= PROGRAM_TOOLS | SYSTEM_TOOLS | {"record_meal"}
+READ_TOOLS -= PROGRAM_TOOLS | SYSTEM_TOOLS | {"record_meal", "apply_carb_cycle"}
 READ_ONLY_TOOLS = READ_TOOLS | {"get_training_nutrition_move", "get_training_program", "get_personal_training_context", "get_personal_training_proposal"}
 
 
@@ -389,6 +391,10 @@ class AgentTools:
             return nutrition_state(db, args)
         if name == "calculate_carb_cycle":
             return calculate_carb_cycle(args)
+        if name == "apply_carb_cycle":
+            return system_action(db, self.body, SystemAction(action="POST /api/nutrition/carb-cycling/apply",
+                mode="execute", source_quote=args.source_quote,
+                parameters={"body": args.model_dump(mode="json", exclude={"source_quote"})}))
         if name == "get_training_calendar":
             return training_calendar(db, args)
         if name == "get_training_program":

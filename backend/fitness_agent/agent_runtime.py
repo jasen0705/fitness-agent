@@ -436,8 +436,18 @@ class AgentRuntime:
         runner, frame = self.runner, state["frames"][-1]
         main = frame["agent"] == "coordinator"
         allowed = self.harness.frame_tools(frame)
-        specs = [] if frame["final"] else visible_specs(allowed, frame.get('tool_mode', 'full'), frame.get('loaded_tools', [])) + ([delegation_spec(DELEGATE_SPEC, runner.facts, runner.current_state)] if main else [])
+        delegation = [delegation_spec(DELEGATE_SPEC, runner.facts, runner.current_state)] if main and not frame["final"] else []
+        specs = [] if frame["final"] else visible_specs(allowed, frame.get('tool_mode', 'full'), frame.get('loaded_tools', [])) + delegation
         output_tokens = runner.provider.settings.chat_max_output_tokens
+        context_budget = runner.provider.settings.chat_context_budget_tokens
+        if specs and frame["round"] == 1 and frame.get("tool_mode") == "full":
+            if estimate_tokens(frame["messages"], specs) + output_tokens > context_budget:
+                smaller = visible_specs(allowed, "progressive", frame.get("loaded_tools", [])) + delegation
+                if estimate_tokens(frame["messages"], smaller) + output_tokens <= context_budget:
+                    frame["tool_mode"] = "progressive"
+                    specs = smaller
+                    if main:
+                        runner.context_manifest["tool_mode"] = "progressive"
         bounded = getattr(runner.provider, 'complete_bounded', None)
         if bounded:
             available = runner.provider.settings.chat_context_budget_tokens - estimate_tokens(frame['messages'], specs)
@@ -619,7 +629,8 @@ class AgentRuntime:
                     raise PersonalContextMismatch(query)
             from .system_actions import is_write_action
 
-            writing = name == 'record_meal' or (name == 'system_action' and args.get('mode') == 'execute' and is_write_action(args.get('action', '')))
+            writing = (name in RECEIPT_TOOLS and name != 'system_action'
+                or name == 'system_action' and args.get('mode') == 'execute' and is_write_action(args.get('action', '')))
             checkpoint_write = writing or (state['current_state'].get('_business_write_checkpoint')
                 and name not in RECEIPT_TOOLS and name not in READ_ONLY_TOOLS)
             if checkpoint_write:

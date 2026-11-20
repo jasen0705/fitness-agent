@@ -410,7 +410,9 @@ def test_only_nutrition_role_can_prepare_quantitative_diet_goal(app):
     from fitness_agent.agent_harness import AgentHarness
 
     assert "propose_nutrition_plan" in AgentHarness.allowed_tools("nutrition")
-    assert not ({"get_nutrition_state", "get_nutrition_plan_proposal", "propose_nutrition_plan"} & AgentHarness.allowed_tools("coordinator"))
+    coordinator = AgentHarness.allowed_tools("coordinator")
+    assert {"get_nutrition_state", "apply_carb_cycle"} <= coordinator
+    assert not ({"get_nutrition_plan_proposal", "propose_nutrition_plan"} & coordinator)
     assert all("propose_nutrition_plan" not in AgentHarness.allowed_tools(role) for role in ("coordinator", "training", "body", "history", "knowledge"))
     provider = ScriptedProvider([call("propose_nutrition_plan", {"plan": plan(), "source_quote": "安排饮食", "reason": "测试", "context_version": "0"*64}),
         {"role": "assistant", "content": "应先委派饮食角色准备候选。"}])

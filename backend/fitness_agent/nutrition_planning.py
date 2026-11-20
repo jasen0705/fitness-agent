@@ -74,11 +74,11 @@ class CarbCycleCalculation(StrictModel):
     """以本人给定的平均热量和固定蛋白质、脂肪分配碳水，不估算个人能量需求。"""
     title: str = Field(default="我的碳循环", min_length=1, max_length=100)
     start_date: date
-    end_date: date
+    end_date: date | None = Field(default=None, description="省略时从开始日安排一个完整循环")
     average_kcal: Annotated[float, Field(gt=0, le=20000, strict=True)]
     protein_grams: Annotated[float, Field(ge=0, le=1000, strict=True)]
     fat_grams: Annotated[float, Field(ge=0, le=1000, strict=True)]
-    cycle: list[Literal["low", "medium", "high"]] = Field(min_length=7, max_length=7)
+    cycle: list[Literal["low", "medium", "high"]] = Field(min_length=1, max_length=28, description="从开始日起按训练顺序给出一个完整周期的日型，1至28天")
     carb_weights: dict[Literal["low", "medium", "high"], Annotated[float, Field(gt=0, le=10, strict=True)]] = Field(
         default_factory=lambda: {"low": 0.75, "medium": 1.0, "high": 1.25},
         description="可编辑的碳水分配权重，低<中<高；这是分配偏好，不是研究推荐比例")
@@ -87,6 +87,11 @@ class CarbCycleCalculation(StrictModel):
     @model_validator(mode="after")
     def feasible(self):
         """日期、日型顺序与能量余额必须能形成有效目标，未知输入不默认为零。"""
+        if self.end_date is None:
+            try:
+                self.end_date = self.start_date + timedelta(days=len(self.cycle)-1)
+            except OverflowError as error:
+                raise ValueError("周期结束日期超出范围") from error
         if not self.title.strip() or self.start_date > self.end_date or (self.end_date-self.start_date).days >= 366:
             raise ValueError("名称不能为空，日期需为不超过366天的正序范围")
         if set(self.carb_weights) != {"low", "medium", "high"} or not (
@@ -102,7 +107,7 @@ def calculate_carb_cycle(args):
     """按所选日期的实际日型次数归一化；舍入后报告总量及偏差，计算本身不写入。"""
     args = CarbCycleCalculation.model_validate(args)
     count = (args.end_date-args.start_date).days+1
-    kinds = [args.cycle[index % 7] for index in range(count)]
+    kinds = [args.cycle[index % len(args.cycle)] for index in range(count)]
     weights = {kind: Decimal(str(value)) for kind, value in args.carb_weights.items()}
     protein, fat = Decimal(str(args.protein_grams)), Decimal(str(args.fat_grams))
     carbohydrate_budget = (Decimal(str(args.average_kcal))-4*protein-9*fat)*count/4
@@ -118,12 +123,29 @@ def calculate_carb_cycle(args):
         f"{args.carb_weights['low']:g}/{args.carb_weights['medium']:g}/{args.carb_weights['high']:g}。")
     rows = list(proposed_days(plan))
     total_energy = round(sum(row["target"]["macro_energy_kcal"] for row in rows), 4)
-    return {"plan": plan.model_dump(mode="json"), "days": rows,
+    saved_inputs = args.model_dump(mode="json", include={
+        "start_date", "end_date", "cycle", "average_kcal", "protein_grams", "fat_grams", "carb_weights"})
+    return {"plan": plan.model_dump(mode="json"), "days": rows, "calculation": saved_inputs,
         "summary": {"days": count, "day_counts": {kind: kinds.count(kind) for kind in ("low", "medium", "high")},
             "target_average_kcal": args.average_kcal, "average_kcal": round(total_energy/count, 4),
             "total_kcal": total_energy, "rounding_difference_kcal": round(total_energy-args.average_kcal*count, 4),
             "total_carbs_grams": round(sum(row["target"]["carbs"] for row in rows), 4)},
         "notice": "仅计算目标，不保存日历或实际摄入。蛋白质、脂肪每日固定，碳水和热量随日型变化；高低是相对本周期而言。权重为可编辑分配偏好，不代表最佳比例或更优减脂效果。"}
+
+
+class CarbCyclePlan(CarbCycleCalculation):
+    """保存完整周期时绑定刚读取的日期范围及饮食依据。"""
+    context_version: str = Field(min_length=64, max_length=64)
+
+
+class AgentCarbCyclePlan(CarbCyclePlan):
+    """用本轮用户原话关联直接写入操作。"""
+    source_quote: str = Field(min_length=1, max_length=2000)
+
+
+class ApplyCarbCycle(CarbCyclePlan):
+    """接口重试复用原回执。"""
+    request_id: str = Field(min_length=8, max_length=128)
 
 
 class NutritionProposal(StrictModel):
@@ -409,6 +431,33 @@ def calendar_write(conn, db, day, after, reason):
     return after
 
 
+def adopt_nutrition_at(conn, db, identity, body):
+    """同一事务采用候选，复用版本校验、日历修订和幂等保护。"""
+    proposal = db.read(conn, "nutrition_plan_proposals", identity)
+    if not proposal:
+        raise HTTPException(404, "饮食候选不存在")
+    plan = body.plan or NutritionPlan.model_validate(proposal["plan"])
+    if proposal["status"] == "confirmed":
+        if body.plan and body.plan.model_dump(mode="json") != proposal["adopted_plan"]:
+            raise HTTPException(409, "候选已按另一份核对内容采用，请创建新候选")
+        return proposal
+    if proposal["status"] != "pending":
+        raise HTTPException(409, "饮食候选已被替代或取消")
+    original = NutritionPlan.model_validate(proposal["plan"])
+    if (plan.start_date, plan.end_date) != (original.start_date, original.end_date):
+        raise HTTPException(422, "改变日期范围需要重新预览")
+    _, version = snapshot_at(conn, db, NutritionWindow(start_date=plan.start_date, end_date=plan.end_date))
+    if version != proposal["context_version"]:
+        raise HTTPException(409, "饮食、目标或身体依据已变化，请重新预览后采用")
+    plan_id = "nutrition-plan:"+fingerprint(identity)[:32]
+    db.write(conn, "nutrition_plans", plan_id, {"id": plan_id, "plan": plan.model_dump(mode="json"),
+             "origin": proposal["origin"], "source_proposal_id": identity, "adopted_at": now()})
+    for day in proposed_days(plan):
+        calendar_write(conn, db, day["date"], {**day, "status": "active", "plan_id": plan_id}, proposal["reason"])
+    proposal.update(status="confirmed", saved_plan_id=plan_id, adopted_plan=plan.model_dump(mode="json"))
+    return db.write(conn, "nutrition_plan_proposals", identity, proposal)
+
+
 def register_nutrition(app, db):
     """鉴权由主应用统一执行；采用、完整性声明和取消仅存在于用户接口。"""
 
@@ -424,6 +473,29 @@ def register_nutrition(app, db):
             return calculate_carb_cycle(body)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/nutrition/carb-cycling/apply")
+    def apply_cycle(body: ApplyCarbCycle):
+        """把评估后的训练日型直接写入饮食日历，计算与采用一次完成。"""
+        try:
+            calculated = calculate_carb_cycle(body.model_dump(exclude={"context_version", "request_id"}))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        plan = NutritionPlan.model_validate(calculated["plan"])
+        identity = "nutrition-cycle:"+fingerprint(body.request_id)[:32]
+        with db.transaction() as conn:
+            previous = db.read(conn, "nutrition_plan_proposals", identity)
+            if previous:
+                if previous["plan"] != calculated["plan"] or previous["context_version"] != body.context_version:
+                    raise HTTPException(409, "请求编号已用于不同的周期或饮食依据")
+            else:
+                if plan.start_date < shanghai_today():
+                    raise HTTPException(422, "新训练周期应从今天或未来开始")
+                create_proposal_at(conn, db, plan, identity, "按训练周期分配碳水",
+                                   origin="carb_cycle", expected_version=body.context_version)
+            adopted = adopt_nutrition_at(conn, db, identity, AdoptNutrition())
+        return {"status": adopted["status"], "saved_plan_id": adopted["saved_plan_id"],
+                "plan": calculated["plan"], "summary": calculated["summary"]}
 
     @app.post("/api/nutrition/proposals")
     def preview(body: UserNutritionProposal):
@@ -441,29 +513,7 @@ def register_nutrition(app, db):
     def confirm(identity: str, body: AdoptNutrition):
         """采用同时写不可变计划与逐日版本；旧依据、日期范围变化或冲突均不覆盖。"""
         with db.transaction() as conn:
-            proposal = db.read(conn, "nutrition_plan_proposals", identity)
-            if not proposal:
-                raise HTTPException(404, "饮食候选不存在")
-            plan = body.plan or NutritionPlan.model_validate(proposal["plan"])
-            if proposal["status"] == "confirmed":
-                if body.plan and body.plan.model_dump(mode="json") != proposal["adopted_plan"]:
-                    raise HTTPException(409, "候选已按另一份核对内容采用，请创建新候选")
-                return proposal
-            if proposal["status"] != "pending":
-                raise HTTPException(409, "饮食候选已被替代或取消")
-            original = NutritionPlan.model_validate(proposal["plan"])
-            if (plan.start_date, plan.end_date) != (original.start_date, original.end_date):
-                raise HTTPException(422, "改变日期范围需要重新预览")
-            _, version = snapshot_at(conn, db, NutritionWindow(start_date=plan.start_date, end_date=plan.end_date))
-            if version != proposal["context_version"]:
-                raise HTTPException(409, "饮食、目标或身体依据已变化，请重新预览后采用")
-            plan_id = "nutrition-plan:"+fingerprint(identity)[:32]
-            db.write(conn, "nutrition_plans", plan_id, {"id": plan_id, "plan": plan.model_dump(mode="json"),
-                     "origin": proposal["origin"], "source_proposal_id": identity, "adopted_at": now()})
-            for day in proposed_days(plan):
-                calendar_write(conn, db, day["date"], {**day, "status": "active", "plan_id": plan_id}, proposal["reason"])
-            proposal.update(status="confirmed", saved_plan_id=plan_id, adopted_plan=plan.model_dump(mode="json"))
-            return db.write(conn, "nutrition_plan_proposals", identity, proposal)
+            return adopt_nutrition_at(conn, db, identity, body)
 
     @app.post("/api/nutrition/proposals/{identity}/reject")
     def reject(identity: str):

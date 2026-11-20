@@ -89,6 +89,7 @@ def project_turn(turn):
     calls, names, locators, latest_locators = {}, set(), retrieval_locators(turn.get("card")), []
     schedule_sheets, saved_personal_records = [], []
     personal_action = False
+    carb_cycle_calculation = None
     for message in messages:
         for call in message.get("tool_calls") or []:
             function = call.get("function") or {}
@@ -109,6 +110,8 @@ def project_turn(turn):
                     if not isinstance(value, dict):
                         continue
                     action = value.get('action')
+                    if name == "calculate_carb_cycle" and isinstance(value.get("calculation"), dict):
+                        carb_cycle_calculation = value["calculation"]
                     if name in RECEIPT_TOOLS and isinstance(action, str) and ' /api/personal-records' in action:
                         personal_action = True
                         saved = value.get('result')
@@ -145,6 +148,7 @@ def project_turn(turn):
     if private:
         messages = [{"role": "user", "content": encode({"historical_turn_id": turn["id"],
                       **({'attachment_ref': attachment_ref} if attachment_ref else {}),
+                      **({"carb_cycle_calculation": carb_cycle_calculation} if carb_cycle_calculation else {}),
                       "personal_proposal_ids": proposal_ids,
                       "nutrition_proposal_ids": nutrition_ids,
                       "schedule_proposal_ids": schedule_ids, "schedule_sheet_ids": schedule_sheets,

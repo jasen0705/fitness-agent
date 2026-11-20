@@ -16,7 +16,7 @@ from .db import now
 from .models import StrictModel
 
 SYSTEM_TOOLS = frozenset({"system_action"})
-RECEIPT_TOOLS = SYSTEM_TOOLS | {"record_meal"}
+RECEIPT_TOOLS = SYSTEM_TOOLS | {"record_meal", "apply_carb_cycle"}
 BUSINESS_ROOTS = frozenset({
     "plans", "suggestions", "sheets", "sessions", "proposals", "exercises", "profile", "memories",
     "nutrition", "personal-records", "personal-record-proposals", "personal-training", "training-calendar",
