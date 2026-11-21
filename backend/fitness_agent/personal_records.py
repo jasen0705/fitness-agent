@@ -26,12 +26,12 @@ MacroValue = Annotated[float, Field(ge=0, le=100, strict=True)]
 class FoodPortion(StrictModel):
     """份量和每百克成分分别记录；未知份量不推断为零，模型估计有独立身份。"""
     name: str = Field(min_length=1, max_length=150, description="记录食物名逐字沿用用户原话，food_ref的生熟等完整库名称另存来源，不把库显示名替换成用户原话")
-    grams: Annotated[float, Field(gt=0, le=100000, strict=True)] | None = None
+    grams: Annotated[float, Field(gt=0, le=100000, strict=True, description="可食部分克数；按包装、照片或常用份量估算也填这里")] | None = None
     portion_description: str = Field(default="", max_length=200)
     protein_per_100g: MacroValue | None = None
     carbs_per_100g: MacroValue | None = None
     fat_per_100g: MacroValue | None = None
-    nutrition_source: str = Field(default="", max_length=300)
+    nutrition_source: str = Field(default="", max_length=300, description="成分来源与份量估算依据")
     estimated: Annotated[bool, Field(strict=True)] = True
     food_ref: FoodReference | None = None
     library_ref: LibraryReference | None = None

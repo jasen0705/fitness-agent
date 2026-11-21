@@ -94,16 +94,18 @@ def test_meal_envelope_replay_uses_one_ledger_row(app, client, shape):
 
 
 def test_progressive_meal_save_has_receipt_and_retry_preserves_portions(app, client):
-    """从工具目录直接记餐，检查数据库、未知克数、同轮防重和后续对话定位。"""
+    """日常估份参与统计，未知值留空，同时验证同轮防重和后续定位。"""
     from fitness_agent.context_management import project_turn
 
     db = app.state.db
-    text = '晚上吃了半份蒸菜和一盒奶，帮我记下'
+    text = '晚上吃了半份蒸菜、一盒奶和一拳饭，帮我记下'
     milk = client.post('/api/nutrition/foods', json={'name': '合成奶', 'serving': '一盒',
         'source': 'label', 'nutrition': {'protein': 8}}).json()
     meal = {'event_date': '2026-10-17', 'meal': 'dinner', 'items': [
         {'name': '蒸菜', 'portion_description': '半份'}, {'name': '奶',
-         'library_ref': {'id': milk['id'], 'revision': 1, 'servings': 1}}]}
+         'library_ref': {'id': milk['id'], 'revision': 1, 'servings': 1}},
+        {'name': '饭', 'grams': 130, 'portion_description': '一拳熟饭，约130克',
+         'protein_per_100g': 2.38, 'estimated': True, 'nutrition_source': '熟米饭通用成分，份量按一拳估算'}]}
     provider = ScriptedProvider([call('load_tools', {'names': ['record_meal']}),
         call('record_meal', meal, 'meal-first'), call('record_meal', meal, 'meal-repeat'),
         {'role': 'assistant', 'content': '已记下晚饭。'}])
@@ -115,7 +117,10 @@ def test_progressive_meal_save_has_receipt_and_retry_preserves_portions(app, cli
     assert len(receipts) == 2 and receipts[0] == receipts[1] and receipts[0]['status'] == 'succeeded'
     row = receipts[0]['result']
     assert row['source_text'] == text and row['record']['items'][0]['grams'] is None
-    assert row['totals']['protein']['known_grams'] == 8
+    assert row['totals']['protein']['known_grams'] == 11.094
+    assert not row['totals']['protein']['complete']
+    calendar = client.get('/api/nutrition', params={'start_date': meal['event_date'], 'end_date': meal['event_date']}).json()
+    assert calendar['days'][0]['actual']['protein']['known_grams'] == 11.094
     projection = project_turn({'id': request, 'model_messages': messages})
     assert set(projection['saved_personal_record_ids']) == {row['id']}
     assert projection['private_projection'] and text not in str(projection['messages'])
