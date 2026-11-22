@@ -11,25 +11,12 @@ from .external_records import (
     preview_external_records,
 )
 from .training_analytics import shanghai_today
-from .training_screenshots import ScreenshotObservation
+from .training_screenshots import ScreenshotObservation, exclusion_reason, use_record_page_status
 
 
 def table_cell(value):
     """来源文本只作为单元格展示，不让竖线、换行或HTML改变表格结构。"""
     return str(value).replace('\\', '\\\\').replace('|', '\\|').replace('\n', ' ').replace('\r', ' ').replace('<', '&lt;').replace('>', '&gt;')
-
-
-def exclusion_reason(item):
-    """逐项解释不计入原因，不把计划、零次或计时项目笼统藏在一个计数里。"""
-    if item.get('status') != 'completed':
-        return {'planned': '计划组，未记录实际完成', 'incomplete': '未完成', 'unknown': '未注明完成状态'}.get(item.get('status'), '未注明完成状态')
-    if item.get('reps_unit') != 'repetitions':
-        return '计时项目，未计入次数训练组' if item.get('reps_unit') == 'seconds' else '次数单位未注明'
-    if not item.get('observed_text', '').strip():
-        return '缺少可辨认的组次原文'
-    if item.get('reps') is not None and re.fullmatch(r'0+(?:\.0+)?', str(item['reps']).strip()):
-        return '记录为0次，未计入完成组'
-    return None
 
 
 def record_data_fallback(cards, attachment, *, request=None):
@@ -118,7 +105,7 @@ def record_one_training_attachment(db, settings, body, source, evidence):
                 'saved_sets': [], 'excluded_items': 1,
                 'excluded_details': [{'reason': '图片没有可记录的训练组', 'observed_text': source['filename']}],
                 'missing_fields': [], 'card': {'type': 'answer', 'text': '这张图片没有可记录的训练组。'}}
-    observation = ScreenshotObservation.model_validate(training)
+    observation = use_record_page_status(ScreenshotObservation.model_validate(training), evidence['observation'].get('observed_text', ''))
     dates = sorted({item.date for item in observation.items if item.status == 'completed' and item.date})
     if re.search(r'今天|今日', body.text) and any(day != shanghai_today().isoformat() for day in dates):
         card = {'type': 'answer', 'text': '你说的是今天，截图日期却是' + '、'.join(dates) + '。这次要按截图日期记录，还是按今天记录？我先保留识别结果。'}

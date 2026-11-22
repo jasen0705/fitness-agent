@@ -96,6 +96,40 @@ def training_reading():
     return {'summary': '已完成训练记录页', 'observed_text': '2026-10-14 训练', 'training': {'items': items}}
 
 
+@pytest.mark.parametrize(('page_kind', 'footer', 'accepted'), [
+    ('unknown', '我在 训记 APP 记录日常训练\n长按扫码，查看本次记录吧！', 4),
+    ('record', '', 4),
+    ('plan', '', 0),
+    ('unknown', '', 0),
+])
+def test_training_page_context_applies_without_per_set_checkmarks(setup, page_kind, footer, accepted):
+    """同样的数字只在已识别的实际记录页可直接入账，旧版分享页页脚也能提供依据。"""
+    app, client, _, providers, perception, _ = setup
+    reading = training_reading()
+    reading['observed_text'] += '\n' + footer
+    reading['training']['page_kind'] = page_kind
+    for index, item in enumerate(reading['training']['items'][:5], 1):
+        item.update(status='unknown', observed_text=f'{index} 重量 × {item["reps"]}次')
+    reading['training']['items'][-1]['status'] = 'incomplete'
+    perception.reading, perception.record = reading, True
+    source = upload(client).json()
+    body = approved(client, source, text='记录这张图')
+    assert client.post('/api/chat', json=body).status_code == 200
+    turn = app.state.db.get('chat_turns', body['request_id'])
+    assert turn['status'] == 'completed', turn.get('error')
+    assert turn['attachment_record_result']['imported_sets'] == accepted
+    assert len(app.state.db.list('external_sets')) == accepted
+    assert any('0次' in row['reason'] for row in turn['attachment_record_result']['excluded_details'])
+    packet = next(json.loads(row['content'])['current_state']['attachment'] for row in providers[0].seen[0][0]
+                  if row['role'] == 'user' and 'current_state' in row['content'])
+    assert packet['observation']['training']['items'][0]['status'] == ('completed' if accepted else 'unknown')
+    if accepted:
+        assert any(row['weight'] == 0 for row in app.state.db.list('external_sets'))
+        again = approved(client, source, text='再试一下', request='retry-share-page')
+        assert client.post('/api/chat', json=again).status_code == 200
+        assert len(app.state.db.list('external_sets')) == accepted
+
+
 def test_explicit_record_saves_clear_sets_before_feedback_without_redundant_questions(setup):
     """先可靠记账再让主Agent组织反馈，不因0kg或缺重量反复追问；重发不重复写组。"""
     app, client, calls, providers, perception, _ = setup
@@ -469,7 +503,7 @@ def test_training_log_text_and_status_reach_agent_as_unconfirmed_source(setup):
     turn = client.get('/api/chat?thread_id=legacy').json()[0]
     assert turn['status'] == 'completed', turn
     assert '20kg×8次' in turn['card']['text'] and '重量未知' in turn['card']['text']
-    assert '已完成记录页或完成标记' in calls[0][1]
+    assert '不要求额外勾选' in calls[0][1] and '计划表数字是目标' in calls[0][1]
     assert len(providers) == 1 and not app.state.db.list('sets') and not app.state.db.list('external_sets')
 
 

@@ -20,7 +20,7 @@ from .media import INSPECTION_IMAGE_TOKENS, MediaError, file_hash
 from .models import StrictModel
 from .personal_intakes import MAX_BYTES
 from .providers import BailianProvider, ConfigurationError, ProviderError, require_config
-from .training_screenshots import ScreenshotObservation
+from .training_screenshots import ScreenshotObservation, use_record_page_status
 
 VERSION = 'chat-attachment-v3'
 OUTPUT_TOKENS = 8192
@@ -52,6 +52,16 @@ class ImageObservation(StrictModel):
     observed_text: str = Field(default='', max_length=6000)
     warnings: list[Annotated[str, Field(max_length=160)]] = Field(default_factory=list, max_length=5)
     training: ScreenshotObservation | None = Field(default=None, description='训练记录截图逐组结构；其他图片为null')
+
+
+def training_page_snapshot(snapshot):
+    """对新旧快照使用相同的记录页证据，保留读出的逐组原文。"""
+    observation = snapshot.get('observation') or {}
+    if observation.get('training') is None:
+        return snapshot
+    training = use_record_page_status(ScreenshotObservation.model_validate(observation['training']),
+                                      observation.get('observed_text', ''))
+    return {**snapshot, 'observation': {**observation, 'training': training.model_dump()}}
 
 
 def scoped_source(db, identity, session_id=None, thread_id=None):
@@ -155,10 +165,11 @@ def observe_one_attachment(db, settings, body, step):
                           '食品包装请读出品名、净含量、营养表每份/每100克/每100毫升基准及各数值单位，区分千焦和千卡。'
                           '食堂餐盘描述看得出的菜品和相对份量，用于后续整份估算；看不出的用油和实际克数留空。'
                           '训练记录截图应逐行提取日期、动作、组号、重量、次数及完成状态，observed_text按原顺序保留逐组原文，'
-                          '不能只读顶部汇总。明确的已完成记录页或完成标记可作为截图中已完成组的依据；'
-                          '存在重量次数本身不代表完成，计划、未完成、计时项目与实际次数组分开说明。'
+                          '不能只读顶部汇总。按画面先填training.page_kind，训记训练记录分享图、训练历史或训练总结为record；'
+                          '把证明页面来源的标题或分享页页脚抄到observed_text。计划表数字是目标。'
                           'training按ScreenshotObservation结构逐组提取；日期和单位明确写在页头时适用于该页各组，不要反复问用户。'
-                          '已完成历史记录页中的实际次数组可completed；0kg且次数大于0不等于未完成，按画面原值保留。'
+                          '记录页中显示正的实际次数的组直接completed，不要求额外勾选；明确未完成或跳过的除外。'
+                          '0kg且次数大于0按画面原值保留。'
                           '0次不算实际完成组；缺失重量但明确完成次数的组仍可记录，重量为null。'
                           '同一动作重复的相同组必须逐组保留，不按重量次数去重。'
                           '输入先给整张总览，再给同一图片从上到下的局部，局部重叠的同一行只能计一次，不能把总览与裁片当成多次训练。'
@@ -182,7 +193,7 @@ def observe_one_attachment(db, settings, body, step):
         db.update('chat_attachments', source['id'], analysis_key=key, observation=observation)
     snapshot = {**public_attachment(source, observation), 'source_version': source['normalized_sha256'],
                 'recognition_key': key, 'verified': False}
-    return snapshot
+    return training_page_snapshot(snapshot)
 
 
 def observe_attachment(db, settings, body, step):
@@ -225,6 +236,10 @@ def attachment_evidence(db, body):
     expected = [ref['attachment_id'] for ref in turn.get('attachment_refs', [])] or [source['id']]
     if [value['id'] for value in snapshot.get('attachments') or [snapshot]] != expected:
         raise ValueError('本轮图片尚未全部识别，请继续处理')
+    if snapshot.get('attachments'):
+        snapshot = {**snapshot, 'attachments': [training_page_snapshot(value) for value in snapshot['attachments']]}
+    else:
+        snapshot = training_page_snapshot(snapshot)
     return {**snapshot, 'record_result': turn.get('attachment_record_result'),
             'notice': '视觉阶段已读取图片。饮食问题使用summary和observed_text；入库与记餐分别以饮食工具回执为准。训练截图优先使用training结构中的日期、完成状态和逐组数值。'
             '缺失重量可以保留为空，0kg有实际次数不等于未完成；0次及明确未完成项不入账。'

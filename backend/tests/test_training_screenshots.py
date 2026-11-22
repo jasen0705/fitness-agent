@@ -136,6 +136,18 @@ def test_bad_reps_block_batch_until_owner_edits_and_unit_confirms(setup):
     assert confirm(client, preview, edits=edits, default_unit_confirmed=True).json()["imported_sets"] == 2
 
 
+def test_record_page_previews_positive_actual_reps_without_a_checkmark(setup):
+    """训记导入页使用同一规则，正次数进预览，零次和计划组排除。"""
+    db, client, _, observation, _ = setup
+    observed = {**observation['items'][0], 'status': 'unknown', 'observed_text': '截图深蹲 20kg × 8次'}
+    observation.update(page_kind='record', items=[observed, {**observed, 'reps': '0'},
+                                                    {**observed, 'status': 'planned'}])
+    source = analyzed(client)
+    assert source['preview']['summary']['valid_rows'] == 1
+    assert len(source['excluded']) == 2
+    assert not db.list('external_sets')
+
+
 def test_missing_weight_stays_unknown_and_screenshot_date_conflict_is_visible(setup):
     """不把空白重量写成0，也不悄悄覆盖截图日期；本人可在原有编辑器核对。"""
     db, client, _, observation, _ = setup
