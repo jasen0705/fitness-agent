@@ -105,9 +105,13 @@ class FitnessAgent:
     def current_context(self):
         """刷新当前会话及历史关联卡的状态，临时观测不写回旧对话或混入其他主题。"""
         from .conversation import refresh_card
+        from .personal_foods import personal_food_candidates
         from .training_analytics import shanghai_today
 
         context = {"current_date": shanghai_today().isoformat(), "timezone": "Asia/Shanghai"}
+        foods = personal_food_candidates(self.db, self.body.text, sentence=True)
+        if foods:
+            context["personal_food_candidates"] = foods
         attachment_refs = [group['attachment_ref'] for group in self.history_candidates if group.get('attachment_ref')]
         if attachment_refs:
             context['attachment_refs'] = attachment_refs[-10:]

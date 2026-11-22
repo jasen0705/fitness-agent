@@ -128,7 +128,7 @@ def resolve_action(routes, action, parameters):
     raise ValueError("业务入口不存在，请使用已登记的action及对应parameters.path")
 
 
-def invoke_action(route, parameters, request_key, source_quote=""):
+def invoke_action(db, message, route, parameters, request_key, source_quote):
     """经正式参数校验调用同一领域函数，版本冲突与事务行为保持原义。"""
     if set(parameters)-{"path", "query", "body"}:
         raise ValueError("parameters仅支持path、query和body")
@@ -159,6 +159,12 @@ def invoke_action(route, parameters, request_key, source_quote=""):
             details = [f"{'.'.join(map(str, error['loc']))}: {error['msg'].removeprefix('Value error, ')}"
                        for error in errors[:5]]
             raise ValueError("业务参数格式无效：" + "；".join(details) + "。请修正原请求，不要用测试条目试写。")
+        if route.path == "/api/personal-records" and value.record.kind == "meal":
+            from .personal_foods import prefer_meal_library
+
+            record = value.record.model_dump(mode="json")
+            record["items"] = prefer_meal_library(db, record["items"], message.text)
+            value.record = type(value.record).model_validate(record)
         values[fields[0].name] = value
     elif body:
         raise ValueError("此业务入口不接受body")
@@ -199,7 +205,7 @@ def system_action(db, message, args):
         if isinstance(record, dict) and record.get("kind") == "meal":
             # 同一条消息的同日同餐共用入账编号，重试改了估值也不会重复累计。
             request_key = "meal:" + fingerprint([message.request_id, record.get("event_date"), record.get("meal", "other")])
-    result = invoke_action(routes[action], parameters, request_key, args.source_quote)
+    result = invoke_action(db, message, routes[action], parameters, request_key, args.source_quote)
     receipt = {"action": action, "status": "succeeded", "write": write, "result": result}
     if write:
         receipt.update(id=identity, source_quote=args.source_quote, executed_at=now(), business_version=business_version(db))

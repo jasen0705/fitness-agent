@@ -1,5 +1,7 @@
 """常吃食物和固定套餐。以本人定义的一份保存，记餐只按份数取已存版本。"""
+import re
 import unicodedata
+from difflib import SequenceMatcher
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -71,6 +73,108 @@ class LibraryReference(StrictModel):
 def name_key(name):
     """匹配全半角、大小写与多余空格，不把不同品牌或不同套餐合并。"""
     return "".join(unicodedata.normalize("NFKC", name).casefold().split())
+
+
+def food_text(name):
+    """忽略名称中的括号等排版差异，保留产品型号的小数点及百分号。"""
+    return re.sub(r"[^\w.%]|_", "", name_key(name))
+
+
+def model_names(name):
+    """产品型号可与缩写食物名一起出现，例如省略型号与品名之间的包装描述。"""
+    return [match.group() + name[-2:] for match in re.finditer(r"\d+\.\d+%?|\d+%", name)
+            if re.fullmatch(r"[\u3400-\u9fff]{2}", name[-2:])]
+
+
+def food_names(name):
+    """并列使用全名、去掉字母品牌后的品名，以及带型号的常见缩写。"""
+    name = food_text(name)
+    return {name, re.sub(r"^[a-z]+(?=[\u3400-\u9fff])", "", name), *model_names(name)}
+
+
+def personal_food_candidates(db, query, limit=8, *, sentence=False):
+    """查库时完整名称优先，首轮消息另提供有限的候选供模型核对品牌和口味。"""
+    key = food_text(query)
+    if not key:
+        return []
+    matches = []
+    for row in db.list(CATALOG):
+        name = food_text(row["name"])
+        short_names = food_names(row["name"])
+        if key in short_names:
+            rank = 0
+        elif sentence:
+            if any(len(short) >= 2 and re.search(r"(?<![\d.])" + re.escape(short), key) for short in short_names):
+                rank = 1
+            else:
+                size = SequenceMatcher(None, key, name, autojunk=False).find_longest_match().size
+                if size < 3:
+                    continue
+                rank = 2
+        elif len(key) >= 2 and key in name:
+            rank = 1
+        else:
+            continue
+        matches.append((rank, row))
+    matches.sort(key=lambda hit: (hit[0], hit[1]["name"]))
+    return [{key: food[key] for key in
+             ("id", "revision", "name", "serving", "basis", "serving_size", "per_serving", "source")}
+            for _, food in matches[:limit]]
+
+
+PORTION = re.compile(r"(?<![\d.一二两三四五六七八九十百零])(?P<qty>\d+(?:\.\d+)?|[一二两三四五六七八九十半])"
+                     r"(?P<unit>毫升|ml|克|g|份|片|勺|包|盒|瓶|个|碗|杯|块)(?![a-z])")
+COUNT = {**dict(zip("一二三四五六七八九十", range(1, 11))), "两": 2, "半": 0.5}
+
+
+def portions(text):
+    """只从显式数量取得单位和数值，质量和体积分别处理。"""
+    return [(float(COUNT.get(m["qty"], m["qty"])), {"毫升": "ml", "克": "g"}.get(m["unit"], m["unit"]), m[0])
+            for m in PORTION.finditer(name_key(text))]
+
+
+def prefer_meal_library(db, items, source):
+    """Agent漏查时只自动关联同名产品或明确型号，并用原消息的份量换算。"""
+    reported = portions(source)
+    amounts = {(qty, unit) for qty, unit, _ in reported}
+    foods = db.list(CATALOG)
+    revised = []
+    for item in items:
+        if not isinstance(item, dict) or item.get("library_ref") or item.get("estimated", True) is not True:
+            revised.append(item)
+            continue
+        key = food_text(item.get("name")) if isinstance(item.get("name"), str) else ""
+        matches = [food for food in foods if key and key in food_names(food["name"])]
+        description = item.get("portion_description", "")
+        if len(matches) != 1 or not isinstance(description, str):
+            revised.append(item)
+            continue
+        food = matches[0]
+        compatible = [(qty, unit, label) for qty, unit, label in portions(description)
+                      if (qty, unit) in amounts and qty > 0]
+        serving = portions(food["serving"])
+        unit = {"per_100ml": "ml", "per_100g": "g"}.get(food["basis"])
+        sizes = [(food["serving_size"], unit)] if unit else [
+            (qty, kind) for qty, kind, _ in serving if kind in {"g", "ml"}]
+        physical = {qty / size for size, unit in sizes for qty, kind, _ in compatible if size and kind == unit}
+        serving_counts = [(qty, kind) for qty, kind, _ in serving if kind not in {"g", "ml"}]
+        counts = {qty for qty, kind, _ in compatible if kind == "份"}
+        if len(serving_counts) == 1:
+            size, kind = serving_counts[0]
+            if size:
+                counts |= {qty / size for qty, candidate, _ in compatible if candidate == kind}
+        quantities = physical or counts
+        clean = {**item, "grams": next((qty for qty, kind, _ in compatible if kind == "g"), None),
+                 "protein_per_100g": None, "carbs_per_100g": None, "fat_per_100g": None}
+        clean.pop("food_ref", None)
+        quantity = next(iter(quantities)) if len(quantities) == 1 else None
+        if quantity is not None and 0 < quantity <= 10000:
+            clean["library_ref"] = {"id": food["id"], "revision": food["revision"], "servings": quantity}
+        else:
+            clean["portion_description"] = "、".join(dict.fromkeys(label for _, _, label in compatible))
+            clean["nutrition_source"] = f"个人饮食库已有「{food['name']}」，当前份量未能换算，营养未计"
+        revised.append(clean)
+    return revised
 
 
 def register_personal_foods(app, db):

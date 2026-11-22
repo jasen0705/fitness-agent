@@ -123,3 +123,61 @@ def test_chat_import_then_log_from_returned_food(app, client):
     card, _, _ = run(db, ScriptedProvider([find, log_found_food, answer]), text)
     assert "10克" in card["text"]
     assert client.get(RECORDS, params={"start_date": "2026-10-17", "end_date": "2026-10-17"}).json()["total"] == 1
+
+
+@pytest.mark.parametrize("writer", ["record_meal", "system_action"])
+def test_first_turn_prefers_personal_foods_when_logging_mixed_meal(app, client, writer):
+    """复现用户有匹配条目，模型仍提交通用估算的混合餐。"""
+    db = app.state.db
+    milk = client.post(FOODS, json={"name": "甲牌4.8高蛋白酸奶", "serving": "100毫升",
+        "basis": "per_100ml", "serving_size": 100, "source": "label",
+        "nutrition": {"protein": 4.8, "carbs": 6, "fat": 5}}).json()
+    for name in ("ABC 谷物吐司（可可味）", "ABC 谷物吐司（香草味）"):
+        client.post(FOODS, json={"name": name, "serving": "一片", "source": "label",
+            "nutrition": {"protein": 7.1, "carbs": 21}}).raise_for_status()
+    text = "早饭一个谷物吐司可可味，外加一份豆腐和250ml 4.8酸奶"
+
+    def save(messages, tools):
+        """第一次模型输入已经包含个人库候选，即使写入时漏用也能校正。"""
+        state = next(json.loads(m["content"])["current_state"] for m in messages
+                     if m["content"].startswith('{"current_state"'))
+        assert milk["id"] in {row["id"] for row in state["personal_food_candidates"]}
+        assert any("可可味" in row["name"] for row in state["personal_food_candidates"])
+        meal = {"kind": "meal", "event_date": "2026-10-17", "meal": "breakfast", "items": [
+            {"name": "谷物吐司（可可味）", "grams": 65, "portion_description": "一个（约65g）", "carbs_per_100g": 42},
+            {"name": "豆腐", "grams": 100, "protein_per_100g": 8},
+            {"name": "4.8酸奶", "grams": 250, "portion_description": "250ml，按250g估算",
+             "protein_per_100g": 4.8, "fat_per_100g": 3}]}
+        if writer == "record_meal":
+            return call(writer, meal)
+        return call(writer, {"action": "POST "+RECORDS, "mode": "execute", "source_quote": text,
+            "parameters": {"body": {"record": meal}}})
+
+    def receipt(messages, tools):
+        """记录仍是一次写入，已知项目换算正确，未知份量只保留实际描述。"""
+        result = json.loads(messages[-1]["content"])["result"]
+        toast, tofu, yogurt = result["record"]["items"]
+        assert yogurt["library_ref"] == {"id": milk["id"], "revision": 1, "servings": 2.5}
+        assert result["totals"]["fat"]["known_grams"] == 12.5
+        assert toast["portion_description"] == "一个" and toast["grams"] is None
+        assert toast["carbs_per_100g"] is None and tofu["protein_per_100g"] == 8
+        return {"role": "assistant", "content": "已记录早餐。"}
+
+    run(db, ScriptedProvider([save, receipt]), text, request_id="mixed-library-breakfast")
+    result = client.get(RECORDS).json()
+    assert result["total"] == 1
+
+
+def test_agent_food_search_uses_personal_precedence_and_keeps_ambiguity(app, client):
+    """只读检索优先查本人版本，短名可返回候选而不把口味混为一条。"""
+    for flavor in ("可可", "香草"):
+        client.post(FOODS, json={"name": f"合成谷物吐司{flavor}味", "serving": "一片",
+            "source": "label", "nutrition": {"protein": 7}}).raise_for_status()
+    from fitness_agent.agent_tools import AgentTools
+
+    tools = AgentTools(app.state.db, Message(text="查食物", request_id="food-priority-test"), [])
+    found = tools.invoke("search_foods", {"query": "谷物吐司"}, "personal-first")
+    assert not found["items"] and len(found["personal_foods"]) == 2
+    generic = tools.invoke("search_foods", {"query": "whole milk"}, "generic-fallback")
+    assert generic["items"] and "personal_foods" not in generic
+    assert client.get(RECORDS).json()["total"] == 0

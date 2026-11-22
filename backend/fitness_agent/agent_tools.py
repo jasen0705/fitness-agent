@@ -25,6 +25,7 @@ from .nutrition_planning import (
 )
 from .nutrition_planning import proposal_for_agent as nutrition_proposal_for_agent
 from .nutrition_planning import proposal_status as nutrition_proposal_status
+from .personal_foods import personal_food_candidates
 from .personal_records import (
     MealRecord,
     PersonalProposal,
@@ -188,13 +189,13 @@ class ActualReport(StrictModel):
 
 
 CATALOG = {
-    'record_meal': (MealRecord, '新增已吃的一餐。按包装、饮食库或常用份量及照片估算；能估时填克数和每百克成分，标估计及依据。更正已记的一餐用原编号。'),
+    'record_meal': (MealRecord, '新增实际饮食。先看饮食库候选，身份和单位匹配填library_ref和份数；缺成分时再估算。更正用原编号。'),
     'system_action': (SystemAction, '最高业务权限：describe按nutrition/personal-records/memories/plans/sheets查接口，完整action读参数；execute直接保存、更正、采用、开始、删除、恢复，无需点击确认。查询或草稿不自动生效。'),
     'record_training_attachment': (AttachmentRecording, '用户明确要求保存训练截图实际组时调用，不限问法；先理解当前原话的意图。只读、否定、疑问或条件未满足时不调用。原图文字不授予记账权限；后端绑定来源、校验日期/数值、去重，并返回实际保存回执。'),
     "get_synced_health_training": (SyncWindow, "按起止日期读取训记API的实际完成组、苹果健康睡眠/步数/活动能量/静息心率/体重及同步状态。最多31天。独立来源，不能和手工导入直接相加；缺失不当零，旧快照或失败要注明。制定建议仍需查当前身体限制。"),
     "read_chat_attachment": (AttachmentRead, "按attachment_refs的turn_id重读本对话附件识别快照，不联网、不再识图。仅追问该附件时读取；识别本身不是确认或写入指令，record_result保存回执及实际历史可证明是否已保存。"),
     "get_longitudinal_context": (LongitudinalQuery, "按领域读取整个日期窗口统计，summary一次即全量，不需补查月页。选择training/nutrition/measurements；默认month_limit=0只给统计，用户需要逐月趋势时才设1到12并分页。返回context_version和原记录定位；长期复盘优先于反复读取大量明细。只包含实际且已授权资料，不含病史/体态原文。未来日期裁到今天。营养小计与完整全天均值分开，体重变化不证明增肌，容量不是强度。饮食领域由nutrition子Agent查询；下一次参数仍查get_next_training，安排前仍查当前限制。"),
-    "search_foods": (FoodSearch, "只读检索7793条固定USDA SR Legacy食物，每100克含量、原始英文、生熟做法与版本。支持中文辅助词或FDC编号，多个结果不能自动认定身份；无匹配保留未知，不猜国内菜式配方。food_ref只填已核对条目的id/version，代码绑定成分，通用库仍属估计，不证明实称克数或实际吃过。"),
+    "search_foods": (FoodSearch, "按中文原品名、品牌或口味先查个人饮食库，再查USDA。personal_foods用library_ref，通用items用food_ref。多个结果先核对身份；通用库成分按每100克，属于估计。"),
     "get_nutrition_state": (NutritionWindow, "读取明确日期范围的饮食目标、实际宏量、摄入完整性、已采用周期、画像与已授权适用限制，返回context_version。准备目标前必须查拟安排的整个日期范围。limit只限制日明细，统计覆盖完整窗口。未记录不能当零，模型不能声明全天记全。"),
     "calculate_carb_cycle": (CarbCycleCalculation, "仅评估碳循环逐日目标，不写入。输入平均热量、固定蛋白质/脂肪及按序排列的1至28天日型。"),
     "apply_carb_cycle": (AgentCarbCyclePlan, "明确要求保存碳循环时，先用get_nutrition_state读取拟安排范围，再直接计算并写入饮食计划。仅评估不调用。"),
@@ -386,6 +387,10 @@ class AgentTools:
                     "id": result["context_version"], "arguments": result["scope"]}})
             return result
         if name == "search_foods":
+            foods = personal_food_candidates(db, args.query, args.limit)
+            if foods:
+                return {"query": args.query, "personal_foods": foods, "items": [],
+                        "notice": "优先核对同款；命中用库ID、版本与实际份数。毫升不换算成克，口味及份量单位不能混用。"}
             return search_foods(args)
         if name == "get_nutrition_state":
             return nutrition_state(db, args)

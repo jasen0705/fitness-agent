@@ -110,6 +110,8 @@ def project_turn(turn):
                     if not isinstance(value, dict):
                         continue
                     action = value.get('action')
+                    if name == "search_foods" and value.get("personal_foods"):
+                        personal_action = True
                     if name == "calculate_carb_cycle" and isinstance(value.get("calculation"), dict):
                         carb_cycle_calculation = value["calculation"]
                     if name in RECEIPT_TOOLS and isinstance(action, str) and ' /api/personal-records' in action:
