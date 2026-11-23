@@ -6,6 +6,7 @@ import time
 from copy import deepcopy
 from typing import Literal
 
+import httpx
 from fastapi import BackgroundTasks, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import Field, model_validator
@@ -248,6 +249,15 @@ def public_turn(db, turn):
     return result
 
 
+def sft_reply_context(card):
+    """只传本轮用户可见的答复和训练回执，不传原图、历史与内部过程。"""
+    card = card or {}
+    return "\n\n".join(
+        item["text"] for item in [card, *card.get("cards", [])]
+        if item.get("text") and (item is card or item.get("type") in {"record_receipt", "record_feedback"})
+    )[:3000]
+
+
 def register_conversation(app, db, settings):
     """注册对话、待确认记录与确认按钮接口，后台模型与确认接口隔离。"""
     register_threads(app, db)
@@ -258,6 +268,33 @@ def register_conversation(app, db, settings):
             instruction = "请点击继续处理" if turn.get("runtime_version") == RUNTIME_VERSION else "请重新发送"
             db.update("chat_turns", turn["id"], status="failed", error=f"服务重启中断，{instruction}；已保存训练不受影响")
 
+    def visible_turn(turn):
+        """启用试用后，在有正文的完成轮次提供按需入口。"""
+        result = public_turn(db, turn)
+        if settings.sft_reply_preview_enabled and result["status"] == "completed" and sft_reply_context(result.get("card")):
+            result["sft_preview"] = True
+        return result
+
+    @app.post("/api/chat/{turn_id}/sft-preview")
+    def preview_reply(turn_id: str):
+        """调用本机微调模型生成文字，不执行工具或改写正式答复。"""
+        if not settings.sft_reply_preview_enabled:
+            raise HTTPException(404, "SFT 试用未开启")
+        turn = visible_turn(require(db, "chat_turns", turn_id))
+        if not turn.get("sft_preview"):
+            raise HTTPException(409, "这条对话还没有可试用的答复")
+        context = sft_reply_context(turn["card"])
+        try:
+            response = httpx.post("http://127.0.0.1:8879/preview", timeout=32, trust_env=False,
+                                  json={"question": turn["text"], "context": context})
+            response.raise_for_status()
+            answer = response.json()["text"]
+            if isinstance(answer, str) and answer.strip():
+                return {"text": answer}
+        except (httpx.HTTPError, KeyError, TypeError, ValueError):
+            pass
+        raise HTTPException(503, "电脑上的 SFT 暂时不可用或正在处理另一条回复，请稍后重试。")
+
     @app.get("/api/chat")
     def history(session_id: str | None = None, thread_id: str | None = None):
         """返回可见回答并刷新所有确认卡，内部模型上下文及思考字段不对外提供。"""
@@ -265,7 +302,7 @@ def register_conversation(app, db, settings):
         turns = sorted((turn for turn in db.list("chat_turns")
                         if context_key(turn.get("session_id"), turn.get("thread_id")) == context_key(session_id, thread_id)),
                        key=lambda turn: turn.get("created_at", ""))[-50:]
-        return [public_turn(db, turn) for turn in turns]
+        return [visible_turn(turn) for turn in turns]
 
     @app.get("/api/chat/{turn_id}/stream")
     async def stream_turn(turn_id: str):
@@ -276,7 +313,7 @@ def register_conversation(app, db, settings):
             """变化时发送快照，终态结束连接；空闲心跳便于代理及时保留流。"""
             previous, heartbeat = None, time.monotonic()
             while True:
-                turn = public_turn(db, require(db, "chat_turns", turn_id))
+                turn = visible_turn(require(db, "chat_turns", turn_id))
                 encoded = json.dumps(turn, ensure_ascii=False, allow_nan=False)
                 if encoded != previous:
                     yield "event: turn\ndata: " + encoded + "\n\n"
@@ -362,7 +399,7 @@ def register_conversation(app, db, settings):
                         or existing.get('attachment_id') != body.attachment_id or existing.get('attachment_quote_id') != body.attachment_quote_id
                         or existing.get('attachment_refs', []) != [ref.model_dump() for ref in body.attachments]):
                     raise HTTPException(409, "对话请求编号已被使用")
-                return public_turn(db, existing)
+                return visible_turn(existing)
             if any(t.get("status") == "running" and context_key(t.get("session_id"), t.get("thread_id")) == context_key(body.session_id, body.thread_id) for t in db.list("chat_turns")):
                 raise HTTPException(409, "当前对话尚在处理，请等待完成后继续")
             turn = {"id": body.request_id, "text": body.text, "session_id": body.session_id, "thread_id": body.thread_id,
@@ -391,7 +428,7 @@ def register_conversation(app, db, settings):
                     thread["turn_count"] = thread.get("turn_count", 0) + 1
                     db.write(conn, "chat_threads", thread["id"], thread)
         tasks.add_task(respond, body)
-        return public_turn(db, turn)
+        return visible_turn(turn)
 
     @app.post("/api/chat/{turn_id}/retry")
     def retry(turn_id: str, tasks: BackgroundTasks):
@@ -401,7 +438,7 @@ def register_conversation(app, db, settings):
             if not turn:
                 raise HTTPException(404, "对话不存在")
             if turn["status"] != "failed":
-                return public_turn(db, turn)
+                return visible_turn(turn)
             if turn.get("runtime_version") != RUNTIME_VERSION:
                 raise HTTPException(409, "这条旧对话没有可续接检查点，请发送新问题")
             context = context_key(turn.get("session_id"), turn.get("thread_id"))
@@ -415,7 +452,7 @@ def register_conversation(app, db, settings):
             'attachment_id': turn.get('attachment_id'), 'attachment_quote_id': turn.get('attachment_quote_id')}
         tasks.add_task(respond, Message(text=turn["text"], request_id=turn_id,
                                        session_id=turn.get("session_id"), thread_id=turn.get("thread_id"), **references))
-        return public_turn(db, turn)
+        return visible_turn(turn)
 
     @app.post("/api/sessions/{session_id}/proposals")
     def propose(session_id: str, body: SetProposal):

@@ -52,6 +52,24 @@ function AnswerText({text}:{text:string}) {
   return <div className="agent-answer"><Markdown remarkPlugins={[remarkGfm]} skipHtml components={{img:()=>null,table:({children})=><div className="chat-record-table" role="region" aria-label="回答表格，可横向滚动" tabIndex={0}><table>{children}</table></div>,a:({children,href})=><a href={href} target="_blank" rel="noopener noreferrer">{children}</a>}}>{text}</Markdown></div>;
 }
 
+function SftReplyPreview({turnId}:{turnId:string}) {
+  // 按需显示微调版文字，正式答复和记录回执仍在原处。
+  const action=useAction();
+  const [answer,setAnswer]=useState('');
+  if(answer)return <details className="chat-record-details" open>
+    <summary>SFT 试用回复 · 表达对照</summary>
+    <p className="muted">保存、修改和删除结果以上方正式回执为准。</p>
+    <AnswerText text={answer}/>
+  </details>;
+  return <div aria-busy={action.busy}>
+    <button className="text-button message-run" disabled={action.busy} onClick={()=>void action.act(async()=>{
+      const result=await post<{text:string}>(`/chat/${encodeURIComponent(turnId)}/sft-preview`);
+      setAnswer(result.text);
+    })}>{action.busy?'正在生成试用回复…':'试用 SFT 回复'}</button>
+    {action.feedback}
+  </div>;
+}
+
 export function TrainingHistoryTable({performances,onSession,inSession}:{performances:NonNullable<ChatCard['performances']>;onSession:(id:string)=>void;inSession:boolean}) {
   // 直接展示实际组及逐组重量口径；不以共同口径反填缺项，原始来源按需展开。
   return <section className="chat-training-records" aria-label="训练记录">
@@ -279,6 +297,7 @@ export function Conversation({sessionId,threadId,onHistoryChange,onSheet,onSessi
         {turn.status==='failed'&&turn.retryable&&<button className="button secondary" disabled={action.busy||confirmationBusy||running} onClick={()=>void resume(turn.id)}>继续处理</button>}
         {turn.status!=='completed'&&turn.stream_text&&<div className="agent-reply chat-stream-answer" aria-busy={turn.status==='running'}><AnswerText text={turn.stream_text}/><span className="chat-stream-state" role="status">{turn.status==='running'?'正在回答…':'以上为中断前已生成内容'}</span></div>}
         {turn.status!=='running'&&turn.card&&<ReplyCard card={turn.card} onSheet={onSheet} onSession={onSession} onConfirmed={afterConfirmation} onRest={onRest} inSession={!!sessionId} confirmation={confirmation} onSay={value=>void send(value)}/>}
+        {turn.sft_preview&&<SftReplyPreview turnId={turn.id}/>}
         {!sessionId&&<button className="text-button message-run" aria-pressed={inspected?.id===turn.id&&inspectorVisible} onClick={()=>{setSelectedRun(turn.id);setInspectorVisible(true);}}>查看本次运行</button>}
       </article>)}
     </div>

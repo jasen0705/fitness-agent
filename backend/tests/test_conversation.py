@@ -24,6 +24,33 @@ def client(app):
         yield client
 
 
+def test_sft_preview_uses_visible_reply_without_changing_turn(app, client, monkeypatch):
+    """试用需授权和显式打开，且不发送内部模型输入、不修改正式答复。"""
+    from fitness_agent.conversation import httpx
+
+    turn_id = "test-sft-turn"
+    answer = "可以先用上次的重量，做一组看看动作是否稳定。"
+    turn = {"id": turn_id, "status": "completed", "text": "明天照上次练吗？",
+            "steps": [], "card": {"type": "answer", "text": answer}, "model_messages": ["仅供内部"]}
+    app.state.db.put("chat_turns", turn_id, turn)
+    url = f"/api/chat/{turn_id}/sft-preview"
+
+    def generate(endpoint, **kwargs):
+        """捕获微调服务收到的本轮问题和公开正文。"""
+        assert endpoint == "http://127.0.0.1:8879/preview"
+        assert kwargs["json"] == {"question": turn["text"], "context": answer}
+        return httpx.Response(200, json={"text": "走！先从上次的重量试起 💪"}, request=httpx.Request("POST", endpoint))
+
+    monkeypatch.setattr(httpx, "post", generate)
+    assert client.post(url).status_code == 404
+    assert "sft_preview" not in client.get("/api/chat").json()[0]
+    app.state.settings.sft_reply_preview_enabled = True
+    assert TestClient(app).post(url).status_code == 401
+    assert client.get("/api/chat").json()[0]["sft_preview"] is True
+    assert client.post(url).json() == {"text": "走！先从上次的重量试起 💪"}
+    assert app.state.db.get("chat_turns", turn_id)["card"]["text"] == answer
+
+
 def plan_and_sheet(client):
     """原计划只声明两组及 RM，重量和实际次数必须由用户填写。"""
     ev = lambda value: {"value": value, "kind": "user", "needs_review": False}
