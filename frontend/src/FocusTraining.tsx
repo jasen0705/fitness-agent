@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, Check, CheckCircle2, ChevronRight, MessageCircle, Minus, MoreHorizontal, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Check, CheckCircle2, ChevronRight, Minus, MoreHorizontal, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { api, post } from './api';
-import { Conversation } from './Conversation';
 import { TrainingRecords } from './TrainingRecords';
 import type { Proposal, SessionDetail, SheetRow, TrainingSet } from './types';
 import type { TrainingPending } from './Training';
@@ -39,12 +38,12 @@ export default function FocusTraining({ data, onChange, onBack, onPendingChange 
   const next = Array.from({ length: setup.sets || 0 }, (_, i) => i + 1).find(i => !sets.some(row => row.item_id === item.id && row.set_index === i));
   const target = next ? setup.set_targets![next - 1] : null;
   const baseWeight = target?.weight_kg ?? null, baseReps = target?.reps ?? setup.reps, baseDuration = setup.duration_seconds;
-  const [wake, setWake] = useState(false), [menu, setMenu] = useState(false), [cues, setCues] = useState(false), [finishing, setFinishing] = useState(false);
+  const [menu, setMenu] = useState(false), [cues, setCues] = useState(false), [finishing, setFinishing] = useState(false);
   const [proposal, setProposal] = useState<Proposal | null>(null), [weight, setWeight] = useState<number | null>(baseWeight), [reps, setReps] = useState<number | null>(baseReps), [duration, setDuration] = useState<number | null>(baseDuration);
   const [end, setEnd] = useState<number | null>(null), [remaining, setRemaining] = useState(0), [feedback, setFeedback] = useState(''), [clip, setClip] = useState<Clip | null>(null);
-  const [syncRequired, setSyncRequired] = useState(false), [assistantBusy, setAssistantBusy] = useState(false);
+  const [syncRequired, setSyncRequired] = useState(false);
   const [recordsOpen, setRecordsOpen] = useState(false), [recordsBusy, setRecordsBusy] = useState(false);
-  const action = useAction(), busy = action.busy || assistantBusy || recordsBusy, locked = busy || !!proposal || syncRequired;
+  const action = useAction(), busy = action.busy || recordsBusy, locked = busy || !!proposal || syncRequired;
   const dirty = weight !== baseWeight || reps !== baseReps || duration !== baseDuration || !!proposal || feedback !== '' || syncRequired;
   const source = item.source_id || plan.source_id;
   const combination = plan.combinations?.find(group=>group.item_ids.includes(item.id));
@@ -58,7 +57,7 @@ export default function FocusTraining({ data, onChange, onBack, onPendingChange 
   const validWeight = weight != null && Number.isFinite(weight) && weight >= 0 && weight <= 1000;
   const validReps = reps != null && Number.isInteger(reps) && reps >= 1 && reps <= 10000;
   const validDuration = duration != null && Number.isInteger(duration) && duration >= 1 && duration <= 86400;
-  const timed = baseDuration != null;
+  const timed = baseDuration != null, restSeconds = setup.rest_seconds;
   const canRecord = validWeight && (timed ? validDuration && (reps == null || validReps) : validReps);
   const groupName = target?.kind === 'warmup' ? '热身组' : target?.kind === 'drop' ? '递减组' : '正式组';
 
@@ -129,7 +128,7 @@ export default function FocusTraining({ data, onChange, onBack, onPendingChange 
         {(action.error || syncRequired) && <div className="focus-recovery">{syncRequired && <p>请刷新训练进度后继续。</p>}<button type="button" className="text-button" disabled={busy} onClick={() => void action.act(refresh)}>刷新训练进度</button></div>}
       </div>
       {end != null && <div className="focus-rest" role="timer">{remaining > 0 ? `休息 ${remaining} 秒` : '休息结束'}<button type="button" className="text-button" onClick={() => setEnd(null)}>结束休息</button></div>}
-      <footer className="focus-assistant"><button type="button" disabled={busy || syncRequired} onClick={() => setWake(true)}><MessageCircle size={19}/>唤醒助手</button></footer>
+      {end == null && restSeconds != null && restSeconds > 0 && <div className="focus-rest"><button type="button" className="button secondary" disabled={locked} onClick={() => setEnd(Date.now() + restSeconds * 1000)}>休息 {restSeconds} 秒</button></div>}
       <div className="focus-desktop-tools"><button className="button secondary" disabled={action.busy} onClick={() => setMenu(true)}>更多训练操作</button></div>
     </section>
     {menu && <Modal title="训练操作" onClose={() => setMenu(false)}><div className="training-options">
@@ -144,6 +143,5 @@ export default function FocusTraining({ data, onChange, onBack, onPendingChange 
     {recordsOpen && <Modal title="管理组记录" onClose={() => { if (!recordsBusy) setRecordsOpen(false); }}><TrainingRecords data={data} onChange={onChange} onBusyChange={setRecordsBusy}/></Modal>}
     {finishing && <Modal title="结束本次训练" onClose={() => { if (!busy) setFinishing(false); }}><div className="focus-finish"><p>已记录 {sets.length} 组{!allDone && '，还有未完成的动作'}{skippedCount > 0 && `，已跳过 ${skippedCount} 个动作`}。</p><label><span>本次感受（可选）</span><textarea value={feedback} disabled={locked} onChange={e => setFeedback(e.target.value)} maxLength={5000} rows={3}/></label>{action.feedback}{syncRequired && <button className="text-button" disabled={busy} onClick={() => void action.act(refresh)}>刷新训练进度</button>}<button className="button primary" disabled={locked || !sets.length} onClick={() => void action.act(async () => { setSyncRequired(true); await post(`/sessions/${session.id}/complete`, { feedback }); await refresh(); })}>{action.busy ? '正在保存…' : '确认完成训练'}</button></div></Modal>}
     {clip && <VideoModal clip={clip} onClose={() => setClip(null)}/>}
-    {wake && <Modal title="训练助手" onClose={() => { if (!assistantBusy) setWake(false); }}><Conversation sessionId={session.id} onSheet={() => {}} onSession={() => {}} onBusyChange={setAssistantBusy} onConfirmed={async () => { setSyncRequired(true); await refresh(); }} onRest={seconds => { setEnd(Date.now() + seconds * 1000); setWake(false); }}/></Modal>}
   </>;
 }

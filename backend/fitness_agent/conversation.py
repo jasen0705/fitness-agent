@@ -234,7 +234,8 @@ def public_turn(db, turn):
 
     result = deepcopy({key: value for key, value in turn.items() if key in fields})
     result.update(public_attempts(turn))
-    result["retryable"] = turn.get("status") == "failed" and turn.get("runtime_version") == RUNTIME_VERSION
+    result["retryable"] = (not turn.get("session_id") and turn.get("status") == "failed"
+                           and turn.get("runtime_version") == RUNTIME_VERSION)
     refresh_card(db, result.get("card") or {})
     if result.get('card'):
         result['card'] = public_card(result['card'])
@@ -390,7 +391,7 @@ def register_conversation(app, db, settings):
 
     @app.post("/api/chat")
     def send(body: Message, tasks: BackgroundTasks):
-        """同上下文逐条运行；幂等重试不重复调用，也不返回内部消息或推理。"""
+        """新对话只在普通主题执行，已保存的请求仍可按原编号重读。"""
         with db.transaction() as conn:
             validate_thread(db, body.session_id, body.thread_id)
             existing = db.read(conn, "chat_turns", body.request_id)
@@ -400,6 +401,8 @@ def register_conversation(app, db, settings):
                         or existing.get('attachment_refs', []) != [ref.model_dump() for ref in body.attachments]):
                     raise HTTPException(409, "对话请求编号已被使用")
                 return visible_turn(existing)
+            if body.session_id:
+                raise HTTPException(410, "训练中的对话入口已移除，请在「对话」页发送")
             if any(t.get("status") == "running" and context_key(t.get("session_id"), t.get("thread_id")) == context_key(body.session_id, body.thread_id) for t in db.list("chat_turns")):
                 raise HTTPException(409, "当前对话尚在处理，请等待完成后继续")
             turn = {"id": body.request_id, "text": body.text, "session_id": body.session_id, "thread_id": body.thread_id,
@@ -439,6 +442,8 @@ def register_conversation(app, db, settings):
                 raise HTTPException(404, "对话不存在")
             if turn["status"] != "failed":
                 return visible_turn(turn)
+            if turn.get("session_id"):
+                raise HTTPException(410, "训练中的对话入口已移除，请在「对话」页发送")
             if turn.get("runtime_version") != RUNTIME_VERSION:
                 raise HTTPException(409, "这条旧对话没有可续接检查点，请发送新问题")
             context = context_key(turn.get("session_id"), turn.get("thread_id"))

@@ -8,6 +8,7 @@ from test_conversation import start_ready
 
 from fitness_agent.chat_provider import ChatProvider
 from fitness_agent.chat_threads import fallback_title, separate_title
+from fitness_agent.conversation import RUNTIME_VERSION
 
 app = conversation_app
 client = conversation_client
@@ -210,19 +211,23 @@ def test_tool_collaboration_keeps_title_out_of_internal_history(client, app, mon
     assert turn["card"]["text"] == "根据器械条件比较动作。"
 
 
-def test_training_chat_never_requests_or_saves_sidebar_title(client, app, monkeypatch):
-    """训练现场保持原会话上下文，意外出现的保留元数据也不能进入公开回答。"""
+def test_training_chat_is_read_only_after_retirement(client, app, monkeypatch):
+    """旧页面不能发起或重跑训练中对话，已有消息仍按原会话查询。"""
     _, _, session = start_ready(client)
 
-    def complete(self, messages, tools, request_key, max_tokens=None):
-        """训练模型输入不包含命名请求，异常元数据不修改任何主题。"""
-        assert "侧栏需要" not in messages[0]["content"]
-        return {"role": "assistant", "content": "本次训练可以先讨论，不会自动记录。\n<conversation-title>不应出现的训练标题</conversation-title>"}
+    def complete(*args, **kwargs):
+        """退役入口不应发起模型请求。"""
+        pytest.fail("训练中对话不应调用模型")
 
     monkeypatch.setattr(ChatProvider, "complete", complete)
-    response = client.post("/api/chat", json={"session_id": session["id"], "text": "讲讲这次训练的动作安排", "request_id": "training-title-test"})
-    assert response.status_code == 200
-    turn = app.state.db.get("chat_turns", "training-title-test")
-    assert turn["status"] == "completed" and "conversation-title" not in str(turn["model_messages"])
-    assert turn["card"]["text"] == "本次训练可以先讨论，不会自动记录。"
+    message = {"session_id": session["id"], "text": "讲讲这次训练的动作安排", "request_id": "old-training-turn"}
+    assert client.post("/api/chat", json=message).status_code == 410
+    assert not app.state.db.list("chat_turns")
+    app.state.db.put("chat_turns", message["request_id"], {"id": message["request_id"],
+        "session_id": session["id"], "text": message["text"], "status": "failed",
+        "created_at": "2026-11-20T01:00:00Z", "steps": [], "runtime_version": RUNTIME_VERSION})
+    (saved,) = client.get("/api/chat", params={"session_id": session["id"]}).json()
+    assert saved["text"] == message["text"] and not saved["retryable"]
+    assert client.post("/api/chat", json=message).json()["id"] == saved["id"]
+    assert client.post(f"/api/chat/{saved['id']}/retry").status_code == 410
     assert not app.state.db.list("chat_threads")

@@ -27,8 +27,6 @@
 .message-process>summary{cursor:pointer;min-height:28px;line-height:28px;width:fit-content}
 .message-process .chat-process{margin-top:8px}
 .chat-home .message-run{font-size:10px;margin-top:10px;color:#8a968e;min-height:30px}
-.chat-home .conversation-workbench .quick-phrases{display:flex;flex:none;flex-wrap:wrap;justify-content:center;gap:8px;margin:0 0 13px}
-.chat-home .conversation-workbench .quick-phrases button{font-size:11px;min-height:34px;padding:7px 12px;border-radius:18px;background:transparent;border:1px solid #dce3dc;color:#728075}
 .conversation .conversation-main .chat-compose{flex:none;position:static;display:flex;flex-direction:column;align-items:stretch;gap:8px;margin:0;padding:17px 18px 12px;border:1px solid #e3e5e2;border-radius:26px;background:#fff;box-shadow:0 2px 8px #253b2d05}
 .chat-compose .compose-input{display:block;flex:none;min-width:0;margin:0}
 .chat-compose .compose-input textarea{display:block;field-sizing:content;resize:none;min-height:72px;max-height:160px;overflow-y:auto;border:0;border-radius:0;box-shadow:none;background:transparent;padding:5px 6px;color:#292d2b;line-height:1.7;font-size:16px}
@@ -73,8 +71,6 @@
   .chat-home .chat-welcome{padding-bottom:35px}
   .chat-welcome h2{font-size:23px}
   .chat-welcome p{font-size:12px;max-width:235px}
-  .chat-home .conversation-workbench .quick-phrases{justify-content:flex-start;gap:6px;margin-bottom:10px}
-  .chat-home .conversation-workbench .quick-phrases button{font-size:10px;padding:6px 10px}
   .conversation .conversation-main .chat-compose{padding:14px 13px 10px;border-radius:23px;gap:6px}
   .chat-compose .compose-input textarea{min-height:62px;max-height:120px;padding:4px 5px}
   .compose-attachment{width:90px;height:90px;border-radius:14px}

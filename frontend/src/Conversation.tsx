@@ -70,7 +70,7 @@ function SftReplyPreview({turnId}:{turnId:string}) {
   </div>;
 }
 
-export function TrainingHistoryTable({performances,onSession,inSession}:{performances:NonNullable<ChatCard['performances']>;onSession:(id:string)=>void;inSession:boolean}) {
+export function TrainingHistoryTable({performances,onSession}:{performances:NonNullable<ChatCard['performances']>;onSession:(id:string)=>void}) {
   // 直接展示实际组及逐组重量口径；不以共同口径反填缺项，原始来源按需展开。
   return <section className="chat-training-records" aria-label="训练记录">
     <div className="chat-record-table" role="region" aria-label="训练记录表，可横向滚动" tabIndex={0}>
@@ -91,7 +91,7 @@ export function TrainingHistoryTable({performances,onSession,inSession}:{perform
       {value.origin==='external'&&value.sets.filter(row=>row.raw_text).map((row,rowIndex)=><details key={row.id||rowIndex}>
         <summary>原始记录 · 第 {row.source_row} 行</summary><pre>{row.raw_text}</pre>
       </details>)}
-      {!inSession&&value.origin!=='external'&&<button className="text-button" onClick={()=>onSession(value.session_id)}>查看实际记录</button>}
+      {value.origin!=='external'&&<button className="text-button" onClick={()=>onSession(value.session_id)}>查看实际记录</button>}
     </div>)}</details>
   </section>;
 }
@@ -141,12 +141,12 @@ function ReplacementCard({value,onConfirmed,confirmation}:{value:Replacement;onC
   return <div className="agent-card"><strong>{value.replacement_name}</strong>{!proposal?<><p className="muted">本次正式组；热身和递减安排请留到训练前配置。</p><div className="field-grid"><label><span>重量 kg（徒手填 0）</span><input aria-label="平替重量" type="number" min="0" max="1000" step="0.25" disabled={locked} value={weight??''} onChange={e=>setWeight(e.target.value?Number(e.target.value):null)}/></label><label><span>每组次数</span><input aria-label="平替次数" type="number" min="1" max="10000" disabled={locked} value={reps??''} onChange={e=>setReps(e.target.value?Number(e.target.value):null)}/></label><label><span>本次组数</span><input aria-label="平替组数" type="number" min="1" max="100" disabled={locked} value={sets} onChange={e=>setSets(Number(e.target.value))}/></label></div><button className="button secondary" disabled={locked||weight==null||!reps||!sets} onClick={prepareReplacement}>生成换用建议</button></>:<ProposalCard proposal={proposal} onConfirmed={onConfirmed} confirmation={confirmation}/>} {action.feedback}</div>;
 }
 
-function ReplyCard({card,onSheet,onSession,onConfirmed,onRest,onSay,inSession,confirmation,supportingRecords=false}:{card:ChatCard;onSheet:(id:string)=>void;onSession:(id:string)=>void;onConfirmed:ConfirmationCallback;onRest?:(seconds:number)=>void;onSay:(text:string)=>void;inSession:boolean;confirmation?:ConfirmationControl;supportingRecords?:boolean}) {
+function ReplyCard({card,onSheet,onSession,onConfirmed,onSay,confirmation,supportingRecords=false}:{card:ChatCard;onSheet:(id:string)=>void;onSession:(id:string)=>void;onConfirmed:ConfirmationCallback;onSay:(text:string)=>void;confirmation?:ConfirmationControl;supportingRecords?:boolean}) {
   // 递归回答与平替卡共享确认锁；外部记录只读核对，训记交付稿可直接复制和下载。
   const referenceOnly=supportingRecords||!!card.response_incomplete;
-  const records=!!card.performances?.length&&<TrainingHistoryTable performances={card.performances} onSession={onSession} inSession={inSession}/>;
+  const records=!!card.performances?.length&&<TrainingHistoryTable performances={card.performances} onSession={onSession}/>;
   const action=useAction(),[clip,setClip]=useState<Clip|null>(null),[referenceId,setReferenceId]=useState<string|null>(null);
-  return <div className="agent-reply">{card.type==='record_receipt'&&card.record_receipt?<ChatRecordReceipt value={card.record_receipt} onChanged={onConfirmed}><AnswerText text={card.record_receipt.text}/></ChatRecordReceipt>:card.type==='record_feedback'?<details className="chat-record-details"><summary>查看训练反馈</summary><AnswerText text={card.text}/></details>:card.text&&<AnswerText text={card.text}/>} {card.cards?.filter(child=>child.type!=='evidence').map((child,index)=><ReplyCard key={index} card={child} onSheet={onSheet} onSession={onSession} onConfirmed={onConfirmed} onRest={onRest} onSay={onSay} inSession={inSession} supportingRecords={referenceOnly} confirmation={confirmation}/>)}{card.cards?.some(child=>child.type==='evidence')&&<details className="agent-source-list"><summary>回看已检索依据（{card.cards.filter(child=>child.type==='evidence').length}）</summary>{card.cards.filter(child=>child.type==='evidence').map((child,index)=><div className="agent-evidence" key={index}><EvidenceView evidence={child.evidence} onPlay={setClip}/></div>)}</details>}{card.references&&card.references.length>0&&<details className="agent-reference-list"><summary>查看检索到的参考候选（{card.references.length}）</summary>{card.references.map(item=><button className="agent-card candidate" key={item.id} onClick={()=>setReferenceId(item.id)}><strong>{item.name}</strong><small>{item.equipment_label} · {item.body_part_label} · {item.target_label} · 外部参考</small></button>)}</details>}{card.reference&&<details className="agent-card"><summary>原始动作资料 · {card.reference.name}</summary><ReferenceDetailView item={card.reference}/></details>}{referenceId&&<ReferenceModal id={referenceId} onClose={()=>setReferenceId(null)}/>}{card.evidence&&<div className="agent-evidence"><EvidenceView evidence={card.evidence} onPlay={setClip}/></div>}{clip&&<VideoModal clip={clip} onClose={()=>setClip(null)}/>}{card.type==='plan_confirm'&&<div className="agent-card"><h3>{card.sheet?.title}</h3>{card.sheet?.plan.items.filter(i=>i.role!=='alternative').map(item=>{const row=card.sheet?.setup.find(r=>r.item_id===item.id);return <p key={item.id}>{item.name} · {row?.sets??'待填'} 组 × {row?.reps??row?.prescription??'待填'} · {row?.weight_kg==null?'重量待填写':`${row.weight_kg} kg`}</p>;})}<button className="button primary" onClick={()=>onSheet(card.sheet_id!)}>打开训练单 · 核对并就绪</button><button className="text-button" onClick={()=>void action.act(async()=>{const plan=await post<{id:string}>(`/plans/${card.sheet!.plan_id}/clone`,{});const sheet=await post<Sheet>('/sheets',{plan_id:plan.id,request_id:id()});onSheet(sheet.id);})}>改用我的版本</button></div>}
+  return <div className="agent-reply">{card.type==='record_receipt'&&card.record_receipt?<ChatRecordReceipt value={card.record_receipt} onChanged={onConfirmed}><AnswerText text={card.record_receipt.text}/></ChatRecordReceipt>:card.type==='record_feedback'?<details className="chat-record-details"><summary>查看训练反馈</summary><AnswerText text={card.text}/></details>:card.text&&<AnswerText text={card.text}/>} {card.cards?.filter(child=>child.type!=='evidence').map((child,index)=><ReplyCard key={index} card={child} onSheet={onSheet} onSession={onSession} onConfirmed={onConfirmed} onSay={onSay} supportingRecords={referenceOnly} confirmation={confirmation}/>)}{card.cards?.some(child=>child.type==='evidence')&&<details className="agent-source-list"><summary>回看已检索依据（{card.cards.filter(child=>child.type==='evidence').length}）</summary>{card.cards.filter(child=>child.type==='evidence').map((child,index)=><div className="agent-evidence" key={index}><EvidenceView evidence={child.evidence} onPlay={setClip}/></div>)}</details>}{card.references&&card.references.length>0&&<details className="agent-reference-list"><summary>查看检索到的参考候选（{card.references.length}）</summary>{card.references.map(item=><button className="agent-card candidate" key={item.id} onClick={()=>setReferenceId(item.id)}><strong>{item.name}</strong><small>{item.equipment_label} · {item.body_part_label} · {item.target_label} · 外部参考</small></button>)}</details>}{card.reference&&<details className="agent-card"><summary>原始动作资料 · {card.reference.name}</summary><ReferenceDetailView item={card.reference}/></details>}{referenceId&&<ReferenceModal id={referenceId} onClose={()=>setReferenceId(null)}/>}{card.evidence&&<div className="agent-evidence"><EvidenceView evidence={card.evidence} onPlay={setClip}/></div>}{clip&&<VideoModal clip={clip} onClose={()=>setClip(null)}/>}{card.type==='plan_confirm'&&<div className="agent-card"><h3>{card.sheet?.title}</h3>{card.sheet?.plan.items.filter(i=>i.role!=='alternative').map(item=>{const row=card.sheet?.setup.find(r=>r.item_id===item.id);return <p key={item.id}>{item.name} · {row?.sets??'待填'} 组 × {row?.reps??row?.prescription??'待填'} · {row?.weight_kg==null?'重量待填写':`${row.weight_kg} kg`}</p>;})}<button className="button primary" onClick={()=>onSheet(card.sheet_id!)}>打开训练单 · 核对并就绪</button><button className="text-button" onClick={()=>void action.act(async()=>{const plan=await post<{id:string}>(`/plans/${card.sheet!.plan_id}/clone`,{});const sheet=await post<Sheet>('/sheets',{plan_id:plan.id,request_id:id()});onSheet(sheet.id);})}>改用我的版本</button></div>}
     {card.plans?.map(plan=><button className="agent-card candidate" key={plan.id} disabled={action.busy} onClick={()=>void action.act(async()=>{const sheet=await post<Sheet>('/sheets',{plan_id:plan.id,request_id:id()});onSheet(sheet.id);})}><strong>{plan.title}</strong><small>{plan.reason}</small></button>)}
     {records&&(referenceOnly?<details className="chat-record-details"><summary>查看已读取的参考记录</summary>{records}</details>:records)}
     {card.proposal&&<ProposalCard proposal={card.proposal} onConfirmed={onConfirmed} confirmation={confirmation} onSheet={onSheet}/>}
@@ -164,24 +164,24 @@ function ReplyCard({card,onSheet,onSession,onConfirmed,onRest,onSay,inSession,co
     {card.sheets?.map(sheet=><button key={sheet.id} className="resume-sheet" onClick={()=>sheet.session_id?onSession(sheet.session_id):onSheet(sheet.id)}>{sheet.title} · {{draft:'草稿',ready:'就绪',active:'进行中',completed:'已完成'}[sheet.status]||sheet.status}</button>)}
     {card.options?.map(option=><button className="button secondary small" key={option.id} onClick={()=>onSay(`这个动作换成${option.name} ${option.variant}`)}>{option.name} {option.variant}</button>)}
     {card.jobs?.map(job=><p key={job.id}>{job.title||'视频分析'} · {job.status} {job.error}</p>)}
-    {card.type==='rest'&&card.seconds!=null&&<button className="button secondary" onClick={()=>onRest?.(card.seconds!)}>开始 {card.seconds} 秒休息</button>}
+    {card.type==='rest'&&card.seconds!=null&&<p>建议休息 {card.seconds} 秒</p>}
     {card.type==='import'&&<p className="muted">视频分析已移除，请直接描述你的训练问题。</p>}{action.feedback}
   </div>;
 }
 
-export function Conversation({sessionId,threadId,onHistoryChange,onSheet,onSession,onConfirmed,onRest,onBusyChange}:{sessionId?:string;threadId?:string;onHistoryChange?:()=>void;onSheet:(id:string)=>void;onSession:(id:string)=>void;onConfirmed:ConfirmationCallback;onRest?:(seconds:number)=>void;onBusyChange?:(busy:boolean)=>void}) {
-  // 当前主题订阅服务端真实输出并以历史轮询兜底；确认与异步刷新仍共享原有训练锁。
-  const context=sessionId?`session:${sessionId}`:`thread:${threadId||'legacy'}`;
-  const history=useResource<ChatTurn[]>(()=>api(`/chat?${sessionId?`session_id=${encodeURIComponent(sessionId)}`:`thread_id=${encodeURIComponent(threadId||'legacy')}`}`),context);
+export function Conversation({threadId,onHistoryChange,onSheet,onSession,onConfirmed}:{threadId?:string;onHistoryChange?:()=>void;onSheet:(id:string)=>void;onSession:(id:string)=>void;onConfirmed:ConfirmationCallback}) {
+  // 当前主题订阅服务端真实输出并以历史轮询兜底；确认按钮共用对话锁。
+  const topic=threadId||'legacy',context=`thread:${topic}`;
+  const history=useResource<ChatTurn[]>(()=>api(`/chat?thread_id=${encodeURIComponent(topic)}`),context);
   const [selectedRun,setSelectedRun]=useState<string|null>(null);
   const [attachments,setAttachments]=useState<ChatAttachment[]>([]),[attachmentQuote,setAttachmentQuote]=useState<AttachmentQuote|null>(null);
   const [uploadingFile,setUploadingFile]=useState<File|null>(null);
   const fileInput=useRef<HTMLInputElement>(null),attachmentRequest=useRef('');
   const [updates,setUpdates]=useState<Record<string,ChatTurn>>({}),[connections,setConnections]=useState<Record<string,string>>({});
-  const [text,setText]=useState(()=>sessionStorage.getItem(draftKey(context))||''),[showOlder,setShowOlder]=useState(false),[confirmationBusy,setConfirmationBusy]=useState(false);const action=useAction();
-  const confirmationLock=useRef(false),mounted=useRef(true),busyCallback=useRef(onBusyChange),sentTurn=useRef<string|null>(null);busyCallback.current=onBusyChange;
+  const [text,setText]=useState(()=>sessionStorage.getItem(draftKey(context))||''),[confirmationBusy,setConfirmationBusy]=useState(false);const action=useAction();
+  const confirmationLock=useRef(false),mounted=useRef(true),sentTurn=useRef<string|null>(null);
   const currentContext=useRef(context),reload=useRef(history.reload),historyChanged=useRef(onHistoryChange);currentContext.current=context;reload.current=history.reload;historyChanged.current=onHistoryChange;
-  const turns=(history.data||[]).filter(turn=>sessionId?turn.session_id===sessionId:!turn.session_id&&(turn.thread_id||'legacy')===(threadId||'legacy')).map(turn=>turn.status!=='running'||connections[turn.id]?turn:updates[turn.id]||turn);
+  const turns=(history.data||[]).filter(turn=>!turn.session_id&&(turn.thread_id||'legacy')===topic).map(turn=>turn.status!=='running'||connections[turn.id]?turn:updates[turn.id]||turn);
   const runningIds=turns.filter(turn=>turn.status==='running').map(turn=>turn.id),runningKey=runningIds.join(','),running=runningIds.length>0;
   const [inspectorVisible,setInspectorVisible]=useState(false);
   useEffect(()=>{setUpdates({});setConnections({});sentTurn.current=null;setAttachments([]);setAttachmentQuote(null);setUploadingFile(null);attachmentRequest.current='';},[context]);
@@ -209,17 +209,16 @@ export function Conversation({sessionId,threadId,onHistoryChange,onSheet,onSessi
     const timer=setInterval(()=>reload.current(),5000);
     return()=>{controller.abort();clearInterval(timer);};
   },[context,runningKey]);
-  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;confirmationLock.current=false;busyCallback.current?.(false);};},[]);
-  useEffect(()=>{busyCallback.current?.(action.busy||confirmationBusy);},[action.busy,confirmationBusy]);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;confirmationLock.current=false;};},[]);
   function beginConfirmation():boolean {
     // 同步占用当前对话的确认锁，避免多张卡在 React 状态更新前同时提交。
     if(!mounted.current||confirmationLock.current||action.busy)return false;
-    confirmationLock.current=true;setConfirmationBusy(true);busyCallback.current?.(true);return true;
+    confirmationLock.current=true;setConfirmationBusy(true);return true;
   }
   function endConfirmation() {
     // 确认与刷新结束后释放锁，卸载后的旧请求不能覆盖新页面的忙碌状态。
     confirmationLock.current=false;
-    if(mounted.current){setConfirmationBusy(false);busyCallback.current?.(action.busy);}
+    if(mounted.current){setConfirmationBusy(false);}
   }
   async function afterConfirmation() {
     // 更新对话卡状态，并等待训练页读取权威进度；失败交由确认卡呈现。
@@ -236,7 +235,7 @@ export function Conversation({sessionId,threadId,onHistoryChange,onSheet,onSessi
         for(const file of files){
           if(!mounted.current||currentContext.current!==context)return;
           const data=new FormData();data.append('file',file,file.name);data.set('request_id',id());
-          data.set(sessionId?'session_id':'thread_id',sessionId||threadId||'legacy');setUploadingFile(file);
+          data.set('thread_id',topic);setUploadingFile(file);
           const source=await api<ChatAttachment>('/chat/attachments',{method:'POST',body:data});
           if(mounted.current&&currentContext.current===context){setAttachments(previous=>[...previous,source]);attachmentRequest.current='';}
         }
@@ -255,7 +254,7 @@ export function Conversation({sessionId,threadId,onHistoryChange,onSheet,onSessi
     // 请求保存后立即呈现任务并订阅真实增量；旧主题请求不能清空新主题草稿或污染当前历史。
     if(confirmationLock.current||uploadingFile||running||(attachmentQuote&&!approved))return Promise.resolve();
     return action.act(async()=>{
-      const scope={session_id:sessionId||null,thread_id:sessionId?null:threadId||'legacy'};
+      const scope={thread_id:topic};
       if(attachments.length&&!approved){
         const quotes=await Promise.all(attachments.map(source=>post<AttachmentQuote>(`/chat/attachments/${encodeURIComponent(source.id)}/quote`,{text:value,...scope})));
         const quote=quotes.length===1?quotes[0]:{...quotes[0],attachments:quotes,allowed:quotes.every(value=>value.allowed),configured:quotes.every(value=>value.configured),
@@ -276,14 +275,13 @@ export function Conversation({sessionId,threadId,onHistoryChange,onSheet,onSessi
     return action.act(async()=>{const turn=await post<ChatTurn>(`/chat/${encodeURIComponent(turnId)}/retry`);if(!mounted.current||currentContext.current!==context)return;setUpdates(previous=>({...previous,[turn.id]:turn}));setConnections(previous=>{const next={...previous};delete next[turn.id];return next;});history.setData(previous=>(previous||[]).map(item=>item.id===turn.id?turn:item));history.reload();});
   }
   const inspected=turns.find(turn=>turn.id===selectedRun)||turns.at(-1);
-  return <div className={`conversation ${sessionId?'in-session':`conversation-workbench ${turns.length?'has-conversation':'is-empty'} ${inspected&&inspectorVisible?'has-inspector':''}`}`}>
-    {!sessionId&&<div className="conversation-toolbar"><span>{turns.length?'当前对话':'新对话'}{turns.length>0&&<small>{turns.length} 条消息</small>}</span><button className="text-button trace-toggle" disabled={!inspected} aria-expanded={!!inspected&&inspectorVisible} onClick={()=>setInspectorVisible(!inspectorVisible)}><PanelRight size={15}/>运行详情</button></div>}
+  return <div className={`conversation conversation-workbench ${turns.length?'has-conversation':'is-empty'} ${inspected&&inspectorVisible?'has-inspector':''}`}>
+    <div className="conversation-toolbar"><span>{turns.length?'当前对话':'新对话'}{turns.length>0&&<small>{turns.length} 条消息</small>}</span><button className="text-button trace-toggle" disabled={!inspected} aria-expanded={!!inspected&&inspectorVisible} onClick={()=>setInspectorVisible(!inspectorVisible)}><PanelRight size={15}/>运行详情</button></div>
     <div className="conversation-main"><ErrorBox error={history.error}/><div className="chat-messages" role="region" aria-label="对话消息" tabIndex={0}>
-      {!sessionId&&!turns.length&&<div className="chat-welcome"><span className="welcome-mark" aria-hidden="true">练</span><h2>今天，想怎样训练？</h2><p>从你的问题开始，让每次训练都有据可依。</p></div>}
-      {sessionId&&turns.length>1&&<button className="text-button" onClick={()=>setShowOlder(!showOlder)}>{showOlder?"收起此前对话":"查看此前对话"}</button>}
-      {turns.filter((_,index)=>!sessionId||showOlder||index===turns.length-1).map(turn=><article className="chat-turn" key={turn.id} ref={node=>{
+      !turns.length&&<div className="chat-welcome"><span className="welcome-mark" aria-hidden="true">练</span><h2>今天，想怎样训练？</h2><p>从你的问题开始，让每次训练都有据可依。</p></div>
+      {turns.map(turn=><article className="chat-turn" key={turn.id} ref={node=>{
         // 只在本人发送后定位新消息，流式刷新和历史读取不会抢走滚动位置。
-        if(!node||sentTurn.current!==turn.id)return;sentTurn.current=null;if(!sessionId)node.scrollIntoView({block:'start',behavior:'auto'});
+        if(!node||sentTurn.current!==turn.id)return;sentTurn.current=null;node.scrollIntoView({block:'start',behavior:'auto'});
       }}><div className="user-message">
         {!!(turn.attachments?.length||turn.attachment)&&<div className="sent-attachments">{(turn.attachments||[turn.attachment!]).map(source=><ChatAttachmentView key={source.id} source={source} disabled={action.busy||confirmationBusy||running||!!attachmentQuote} onReuse={()=>void action.act(async()=>{
           // 复用也遵守数量与语音边界，不能挤掉已经选好的图片。
@@ -292,16 +290,15 @@ export function Conversation({sessionId,threadId,onHistoryChange,onSheet,onSessi
           if(!attachments.some(value=>value.id===source.id))setAttachments(previous=>[...previous,source]);attachmentRequest.current='';
         })}/>)}</div>}
         <p className="user-bubble">{turn.text}</p></div>
-        {sessionId?<ProcessPanel turn={turn}/>:<details className="message-process"><summary>{turn.status==='running'?'正在处理…':turn.status==='failed'?'处理已中断':'查看处理过程'}{turn.steps.length>0&&` · ${turn.steps.length} 步`}</summary><ProcessPanel turn={turn}/></details>}
+        <details className="message-process"><summary>{turn.status==='running'?'正在处理…':turn.status==='failed'?'处理已中断':'查看处理过程'}{turn.steps.length>0&&` · ${turn.steps.length} 步`}</summary><ProcessPanel turn={turn}/></details>
         {turn.status==='running'&&connections[turn.id]&&<p className="chat-stream-connection" role="status">{connections[turn.id]}</p>}<ErrorBox error={turn.error}/>
         {turn.status==='failed'&&turn.retryable&&<button className="button secondary" disabled={action.busy||confirmationBusy||running} onClick={()=>void resume(turn.id)}>继续处理</button>}
         {turn.status!=='completed'&&turn.stream_text&&<div className="agent-reply chat-stream-answer" aria-busy={turn.status==='running'}><AnswerText text={turn.stream_text}/><span className="chat-stream-state" role="status">{turn.status==='running'?'正在回答…':'以上为中断前已生成内容'}</span></div>}
-        {turn.status!=='running'&&turn.card&&<ReplyCard card={turn.card} onSheet={onSheet} onSession={onSession} onConfirmed={afterConfirmation} onRest={onRest} inSession={!!sessionId} confirmation={confirmation} onSay={value=>void send(value)}/>}
+        {turn.status!=='running'&&turn.card&&<ReplyCard card={turn.card} onSheet={onSheet} onSession={onSession} onConfirmed={afterConfirmation} confirmation={confirmation} onSay={value=>void send(value)}/>}
         {turn.sft_preview&&<SftReplyPreview turnId={turn.id}/>}
-        {!sessionId&&<button className="text-button message-run" aria-pressed={inspected?.id===turn.id&&inspectorVisible} onClick={()=>{setSelectedRun(turn.id);setInspectorVisible(true);}}>查看本次运行</button>}
+        <button className="text-button message-run" aria-pressed={inspected?.id===turn.id&&inspectorVisible} onClick={()=>{setSelectedRun(turn.id);setInspectorVisible(true);}}>查看本次运行</button>
       </article>)}
     </div>
-    {sessionId&&<div className="quick-phrases">{['上次这个动作多少','下一组加 2.5 公斤','下一个动作','跳过这个动作','这个动作换平替','开始休息'].map(phrase=><button className="button secondary small" disabled={action.busy||confirmationBusy||running} key={phrase} onClick={()=>void send(phrase)}>{phrase}</button>)}</div>}
     <form className="chat-compose" onSubmit={e=>{e.preventDefault();if(text.trim()||attachments.length)void send(text.trim()||'请解读本次附件，说明能确定的内容和仍需核对的地方。');}}>
       {(uploadingFile||attachments.length>0)&&<div className="compose-attachments">{attachments.map(source=><ChatAttachmentView key={source.id} source={source} disabled={action.busy||confirmationBusy||running||!!attachmentQuote} onRemove={()=>{setAttachments(previous=>previous.filter(value=>value.id!==source.id));attachmentRequest.current='';}}/>)}{uploadingFile&&<ChatUploadPreview file={uploadingFile}/>}</div>}
       <input hidden type="file" multiple ref={fileInput} accept={chatFileAccept} aria-label="选择图片或语音文件" onChange={async e=>{
@@ -312,22 +309,22 @@ export function Conversation({sessionId,threadId,onHistoryChange,onSheet,onSessi
       <label className="compose-input"><span className="sr-only">对训练助手说</span><textarea aria-label="对训练助手说" rows={2} maxLength={2000} value={text} onChange={e=>setText(e.target.value)} onPaste={pasteAttachment} onKeyDown={e=>{
         // Enter发送，Shift+Enter换行；输入法组合键仍由浏览器处理。
         if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();e.currentTarget.form?.requestSubmit();}
-      }} placeholder={sessionId?'这组 82.5 做了 6 个':'询问练记'} disabled={(action.busy&&!uploadingFile)||confirmationBusy||running||!!attachmentQuote}/></label>
+      }} placeholder="询问练记" disabled={(action.busy&&!uploadingFile)||confirmationBusy||running||!!attachmentQuote}/></label>
       <div className="compose-toolbar"><button className="compose-add" type="button" aria-label="添加图片或语音" title="上传附件，也可直接粘贴图片" disabled={action.busy||confirmationBusy||running||!!attachmentQuote} onClick={()=>fileInput.current?.click()}><Plus size={25} strokeWidth={1.6}/></button>
-      {!sessionId&&<span className="compose-hint">{attachments[0]?.kind==='audio'?'语音附件':attachments.length?`${attachments.length} / ${maxChatImages} 张图片`:'最多 10 张图片 / 语音'} · Enter 发送</span>}
+      <span className="compose-hint">{attachments[0]?.kind==='audio'?'语音附件':attachments.length?`${attachments.length} / ${maxChatImages} 张图片`:'最多 10 张图片 / 语音'} · Enter 发送</span>
       <button className="compose-send" aria-label="发送" title="发送 · Enter" disabled={action.busy||confirmationBusy||running||!!attachmentQuote||(!text.trim()&&!attachments.length)} type="submit"><ArrowUp size={24} strokeWidth={1.8}/></button></div></form>{action.feedback}
-    {!sessionId&&!turns.length&&<div className="prompt-grid">{[
+    {!turns.length&&<div className="prompt-grid">{[
       ['沿用上次','按我上次的训练记录整理这次安排','沿用训记记录中的动作和组次'],
       ['训练分析','结合最近训练记录，分析我的训练表现','看变化，找下一步重点'],
       ['记录核对','我会贴一张训练截图，请逐组整理已完成记录，未知项留空。','从图片回查每组实际完成'],
     ].map(([label,prompt,description])=><button type="button" key={label} onClick={()=>setText(prompt)}><span><strong>{label}</strong><small>{description}</small></span><ArrowUpRight size={13}/></button>)}</div>}
-    {!sessionId&&<p className="composer-note">训记执行训练，练记整理与分析记录。</p>}
+    <p className="composer-note">训记执行训练，练记整理与分析记录。</p>
     </div>
     {attachmentQuote&&<Modal title="发送附件" onClose={()=>{if(!action.busy)setAttachmentQuote(null);}}><p>{attachmentQuote.message}</p>
       {attachmentQuote.configured&&<><p>识别模型：{attachmentQuote.model}<br/>附件发送至：{attachmentQuote.destination}<br/>识别后的文字交给：{attachmentQuote.chat_model} · {attachmentQuote.chat_destination}<br/>本次附件识别上限：¥{attachmentQuote.upper_estimate_cny?.toFixed(4)}，Agent 对话另计。</p><p>明确发送“记录一下”时，直接保存图片中能确定的已完成训练组；缺失字段保留为空。</p></>}
       {action.feedback}<div className="button-row"><button className="button secondary" disabled={action.busy} onClick={()=>setAttachmentQuote(null)}>返回编辑</button>{attachmentQuote.allowed&&<button className="button primary" disabled={action.busy} onClick={()=>void send(attachmentQuote.text,attachmentQuote)}>确认识别并发送</button>}</div>
     </Modal>}
-    {!sessionId&&inspected&&inspectorVisible&&<section className="workbench-detail" aria-label="运行详情"><header className="inspector-heading"><span><PanelRight size={15}/>运行详情</span><button type="button" className="icon-button" aria-label="关闭运行详情" onClick={()=>setInspectorVisible(false)}><X size={15}/></button></header><div className="run-detail-picker"><label>选择请求记录<select aria-label="选择请求记录" value={inspected.id} onChange={e=>setSelectedRun(e.target.value)}>{turns.map((turn,index)=><option key={turn.id} value={turn.id}>{index+1}. {turn.text.slice(0,36)} · {turn.status==='running'?'运行中':turn.status==='failed'?'失败':'已保存'}</option>)}</select></label></div><RunInspector key={inspected.id} turnId={inspected.id} status={inspected.status}/></section>}
+    {inspected&&inspectorVisible&&<section className="workbench-detail" aria-label="运行详情"><header className="inspector-heading"><span><PanelRight size={15}/>运行详情</span><button type="button" className="icon-button" aria-label="关闭运行详情" onClick={()=>setInspectorVisible(false)}><X size={15}/></button></header><div className="run-detail-picker"><label>选择请求记录<select aria-label="选择请求记录" value={inspected.id} onChange={e=>setSelectedRun(e.target.value)}>{turns.map((turn,index)=><option key={turn.id} value={turn.id}>{index+1}. {turn.text.slice(0,36)} · {turn.status==='running'?'运行中':turn.status==='failed'?'失败':'已保存'}</option>)}</select></label></div><RunInspector key={inspected.id} turnId={inspected.id} status={inspected.status}/></section>}
   </div>;
 
 }

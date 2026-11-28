@@ -165,9 +165,8 @@ class TemplateHandoffQuery(TemplatePreview):
 
 
 class Entry(StrictModel):
-    """导入与计时仅提供按钮，不启动分析或后台计时。"""
+    """旧的导入请求仅返回说明，不启动分析。"""
     url: str = Field(default="", max_length=2000)
-    seconds: int | None = Field(default=None, ge=0, le=3600)
 
 
 class PendingChange(StrictModel):
@@ -242,9 +241,8 @@ CATALOG = {
     "propose_training_update": (TrainingUpdate, "生成整张训练单或会话未完成组的调整候选，只影响本次。返回本地diff及组数/容量独立统计summary。先读取参数和版本；保留指定不变项、热身和递减链。连续修改引用最新pending.id；不自动确认或开始。"),
     "propose_record": (ActualReport, "用户已明确报告实际重量和次数时生成待确认记组卡，不能从预设推测完成情况。"),
     "show_import": (Entry, "展示视频导入入口；仍需用户在入口确认费用，不能启动付费任务。"),
-    "show_rest": (Entry, "展示用户选择的休息计时按钮；不给未说明的休息时长造默认值。"),
 }
-READ_TOOLS = frozenset(CATALOG) - PERSONAL_TRAINING_TOOLS - {"record_training_attachment", "prepare_training", "propose_training_update", "propose_next_training", "propose_change", "propose_record", "show_import", "show_rest", "propose_memory", "propose_personal_record", "propose_nutrition_plan", "propose_training_schedule", "propose_training_nutrition_move", "get_training_nutrition_move", "prepare_training_nutrition_move"}
+READ_TOOLS = frozenset(CATALOG) - PERSONAL_TRAINING_TOOLS - {"record_training_attachment", "prepare_training", "propose_training_update", "propose_next_training", "propose_change", "propose_record", "show_import", "propose_memory", "propose_personal_record", "propose_nutrition_plan", "propose_training_schedule", "propose_training_nutrition_move", "get_training_nutrition_move", "prepare_training_nutrition_move"}
 # 只读指标包含营养专属查询，但共享角色权限仍使用READ_TOOLS。
 READ_TOOLS -= PROGRAM_TOOLS | SYSTEM_TOOLS | {"record_meal", "apply_carb_cycle"}
 READ_ONLY_TOOLS = READ_TOOLS | {"get_training_nutrition_move", "get_training_program", "get_personal_training_context", "get_personal_training_proposal"}
@@ -623,9 +621,6 @@ class AgentTools:
             result = template_preview(self.db, args.id, TemplatePreview(choices=args.choices, names=args.names))
             self.add_card("xunji:" + str(args.model_dump()), {"type": "handoff", "text": "", "handoff": result})
             return result
-        if name == "show_rest":
-            self.add_card("rest", {"type": "rest", "text": "", "seconds": args.seconds})
-            return {"seconds": args.seconds, "notice": "用户点击后计时"}
         raise ValueError("工具不存在")
 
     def history(self, args):
