@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-// 执行实际组件事件，验证上传、报价、确认发送和上下文切换；无真实网络或收费。
+// 执行实际组件事件，验证图片直发、语音确认及上下文切换；无真实网络或收费。
 const require=createRequire(import.meta.url),states=[],refs=[],effects=[],calls=[];
 let cursor=0,refCursor=0,pending,error,postResult,uploadResult,historyData=[],context='one',failSend=false,actionBusy=false;
 const react={useState:initial=>{const index=cursor++;if(!(index in states))states[index]=typeof initial==='function'?initial():initial;return[states[index],value=>{states[index]=typeof value==='function'?value(states[index]):value;}];},useRef:initial=>refs[refCursor++]||=( {current:initial}),useEffect:fn=>effects.push(fn)};
@@ -53,19 +53,25 @@ assert.match(multipart.headers.get('Content-Type'),/^multipart\/form-data; bound
 const uploaded=(await multipart.formData()).get('file');
 assert.equal(uploaded.name,'image.png');assert.equal(uploaded.type,'image/png');assert.equal(await uploaded.text(),'synthetic');
 tree=render();assert.ok(tree.some(node=>node.type===attachments.ChatAttachmentView));
-postResult={configured:true,allowed:true,quote_id:'quote-1',attachment_id:'source-1',text:'请解读本次附件，说明能确定的内容和仍需核对的地方。',upper_estimate_cny:.1};
-submit(tree);await pending;assert.equal(calls.at(-1).path,'/chat/attachments/source-1/quote');assert.ok(!calls.some(call=>call.path==='/chat'));
-tree=render();assert.ok(button(tree,'确认识别并发送'));
 postResult={id:'turn-1',text:'合成问题',status:'running',steps:[],thread_id:'one'};
-failSend=true;button(tree,'确认识别并发送').props.onClick();await pending;
-const request=calls.at(-1).body;assert.equal(request.attachment_id,'source-1');assert.equal(request.attachment_quote_id,'quote-1');
-tree=render();assert.ok(button(tree,'确认识别并发送'));failSend=false;button(tree,'确认识别并发送').props.onClick();await pending;
+failSend=true;submit(tree);await pending;
+assert.equal(calls.at(-1).path,'/chat');
+const request=calls.at(-1).body;
+assert.equal(JSON.stringify(request.attachments),JSON.stringify([{attachment_id:'source-1'}]));
+tree=render();assert.ok(!tree.some(node=>node.type===ui.Modal));assert.ok(tree.some(node=>node.type===attachments.ChatAttachmentView));
+failSend=false;submit(tree);await pending;
 assert.equal(calls.at(-1).body.request_id,request.request_id);assert.equal(calls.at(-1).body.text,request.text);
 tree=render();assert.ok(!tree.some(node=>node.type===attachments.ChatAttachmentView));
-historyData=[];tree=render();uploadResult=source;choose(tree,new File(['x'],'image.png'));await pending;tree=render();
-postResult={configured:false,allowed:false,text:'问题',message:'离线'};submit(tree);await pending;tree=render();
-assert.ok(!button(tree,'确认识别并发送'));button(tree,'返回编辑').props.onClick();tree=render();
-tree.find(node=>node.type===attachments.ChatAttachmentView).props.onRemove();tree=render();assert.ok(!tree.some(node=>node.type===attachments.ChatAttachmentView));
+historyData=[];tree=render();uploadResult={...source,id:'voice-1',kind:'audio',filename:'voice.wav'};
+await choose(tree,new File(['x'],'voice.wav')).done;tree=render();
+postResult={configured:true,allowed:true,quote_id:'voice-quote',attachment_id:'voice-1',text:'听这段语音',upper_estimate_cny:.1};
+submit(tree);await pending;tree=render();
+assert.equal(calls.at(-1).path,'/chat/attachments/voice-1/quote');
+const whileQuoted=calls.length;submit(tree);assert.equal(calls.length,whileQuoted);
+postResult={id:'voice-turn',status:'completed',steps:[],thread_id:'one'};
+button(tree,'确认转写并发送').props.onClick();await pending;
+assert.equal(calls.at(-1).body.attachment_quote_id,'voice-quote');
+historyData=[];tree=render();
 let release;uploadResult=()=>new Promise(resolve=>{release=resolve;});const delayedSelection=choose(tree,new File(['x'],'image.png'));assert.equal(delayedSelection.input.value,'synthetic');context='two';render();release(source);await delayedSelection.done;assert.equal(delayedSelection.input.value,'');tree=render();
 assert.ok(!tree.some(node=>node.type===attachments.ChatAttachmentView));
 let prevented=false;const beforePaste=calls.length;
@@ -79,18 +85,15 @@ let imageNumber=1;uploadResult=()=>({...source,id:`image-${imageNumber++}`,threa
 paste(tree,[new File(['a'],'one.png'),new File(['b'],'two.png')]);await pending;tree=render();
 assert.equal(tree.filter(node=>node.type===attachments.ChatAttachmentView).length,3);assert.equal(calls.length,beforePaste+3);
 paste(tree,[new File(['x'],'bad.mp4')]);await pending;assert.match(error.message,/不支持视频/);assert.equal(calls.length,beforePaste+3);
-postResult={configured:false,allowed:false,text:'问题',message:'离线'};submit(tree);await pending;tree=render();const whileQuoted=calls.length;
-paste(tree,[new File(['x'],'image.png')]);assert.equal(calls.length,whileQuoted);
 const input=tree.find(node=>node.type==='textarea');let submitted=0,enterPrevented=0;
 const key=(key,shiftKey=false,isComposing=false,keyCode=13)=>input.props.onKeyDown({key,shiftKey,nativeEvent:{isComposing,keyCode},preventDefault(){enterPrevented++;},currentTarget:{form:{requestSubmit(){submitted++;}}}});
 key('Enter');assert.equal(submitted,1);assert.equal(enterPrevented,1);
 key('Enter',true);key('Enter',false,true);key('Enter',false,false,229);assert.equal(submitted,1);assert.equal(enterPrevented,1);
 const form=tree.find(node=>node.type==='form');assert.ok(nodes(form).some(node=>node.type===attachments.ChatAttachmentView));
 assert.ok(tree.some(node=>node.type==='button'&&node.props['aria-label']==='发送'));
-console.log('对话附件：上传/报价/确认、粘贴、幂等、隔离、附件置于输入框、多行输入与中文输入法Enter边界通过。');
+console.log('对话附件：单图直发、语音确认、粘贴、幂等、隔离与中文输入法Enter边界通过。');
 
-// 一次多选和分次追加共用十张上限；移除只影响指定图片，全部报价绑定同一轮发送。
-button(tree,'返回编辑').props.onClick();tree=render();
+// 一次多选和分次追加共用十张上限；移除只影响指定图片，发送时提交整批图片 ID。
 assert.equal(tree.find(node=>node.type==='input'&&node.props.type==='file').props.multiple,true);
 const seven=Array.from({length:7},(_,index)=>new File(['synthetic'],`add-${index}.png`));
 await choose(tree,seven).done;tree=render();
@@ -101,12 +104,14 @@ tree=render();const previews=tree.filter(node=>node.type===attachments.ChatAttac
 const removed=previews[3].props.source.id;previews[3].props.onRemove();tree=render();
 assert.equal(tree.filter(node=>node.type===attachments.ChatAttachmentView).length,9);
 assert(!tree.some(node=>node.type===attachments.ChatAttachmentView&&node.props.source.id===removed));
-postResult=(path,body)=>path.endsWith('/quote')?{configured:true,allowed:true,quote_id:`quote-${path}`,attachment_id:path.split('/')[3],text:body.text,upper_estimate_cny:.1}:{id:'multi-turn',text:body.text,status:'running',steps:[],thread_id:'two'};
-submit(tree);await pending;tree=render();
-button(tree,'确认识别并发送').props.onClick();await pending;
+postResult={id:'multi-turn',text:'合成问题',status:'running',steps:[],thread_id:'two'};
+const beforeSend=calls.length;submit(tree);await pending;
+assert.equal(calls.length,beforeSend+1);assert.equal(calls.at(-1).path,'/chat');
 const multiRequest=calls.at(-1).body;assert.equal(multiRequest.attachments.length,9);
 assert.equal(new Set(multiRequest.attachments.map(value=>value.attachment_id)).size,9);
 assert(!('attachment_id' in multiRequest));
+assert(multiRequest.attachments.every(value=>!('attachment_quote_id' in value)));
+assert.deepEqual(calls.filter(call=>call.path.endsWith('/quote')).map(call=>call.path),['/chat/attachments/voice-1/quote']);
 tree=render();assert.equal(tree.filter(node=>node.type===attachments.ChatAttachmentView).length,0);
 console.log('多图：批量选择、粘贴追加、十张上限、逐张移除及整轮发送通过。');
 

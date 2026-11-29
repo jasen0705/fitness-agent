@@ -1,4 +1,4 @@
-"""对话附件先在本机校验，明确报价后才识别；不把识别结果写成个人事实。"""
+"""对话附件先在本机校验，再按发送时的配置和预算识别。"""
 import hashlib
 import json
 import math
@@ -28,9 +28,9 @@ MAX_CHAT_IMAGES = 10
 
 
 class AttachmentReference(StrictModel):
-    """每张附件绑定自己的识别报价，多图共用本轮原话与上下文。"""
+    """附件引用沿用本轮原话与上下文；旧客户端可携带报价。"""
     attachment_id: str = Field(min_length=1, max_length=128)
-    attachment_quote_id: str = Field(min_length=1, max_length=128)
+    attachment_quote_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 def attachment_messages(body):
@@ -125,33 +125,44 @@ def perception_quote(settings, source, *, offline=False):
 
 
 def validate_send(db, settings, body, *, offline=False):
-    """在创建运行前验证报价、原文、来源和预算；消费报价与创建运行共用事务。"""
+    """在创建运行前校验文件及成本；语音和旧版报价继续绑定原文。"""
     source = scoped_source(db, body.attachment_id, body.session_id, body.thread_id)
-    quote = db.get('chat_attachment_quotes', body.attachment_quote_id)
-    expected = {'text': body.text, 'session_id': body.session_id, 'thread_id': body.thread_id}
-    if (not quote or quote['attachment_id'] != source['id'] or quote['request'] != expected
-            or quote['configuration'] != configuration_version(settings) or quote['expires_at'] < time.time()
-            or quote.get('turn_id') not in (None, body.request_id)):
-        raise HTTPException(409, '附件报价已变化、过期或已使用，请重新确认发送')
+    quote = None
+    if body.attachment_quote_id:
+        quote = db.get('chat_attachment_quotes', body.attachment_quote_id)
+        expected = {'text': body.text, 'session_id': body.session_id, 'thread_id': body.thread_id}
+        if (not quote or quote['attachment_id'] != source['id'] or quote['request'] != expected
+                or quote['configuration'] != configuration_version(settings) or quote['expires_at'] < time.time()
+                or quote.get('turn_id') not in (None, body.request_id)):
+            raise HTTPException(409, '附件报价已变化、过期或已使用，请重新确认发送')
+    elif source['kind'] != 'image':
+        raise HTTPException(422, '发送语音前请先确认转写费用')
     current = perception_quote(settings, source, offline=offline)
-    if not current['configured'] or current['upper_estimate_cny'] > db.budget_summary()['remaining']:
-        raise HTTPException(409, current['message'] if not current['configured'] else '剩余预算不足，未发送附件')
+    if not current['configured']:
+        raise HTTPException(409, current['message'])
     if file_hash(media_path(settings, source)) != source['normalized_sha256']:
         raise HTTPException(409, '附件内容已变化，请重新上传')
-    return source, quote
+    return source, quote, current['upper_estimate_cny']
 
 
 def observe_one_attachment(db, settings, body, step):
     """复用视觉/ASR客户端的预算与缓存，失败不运行 Agent；重试不重做已保存的识别。"""
     source = scoped_source(db, body.attachment_id, body.session_id, body.thread_id)
     path = media_path(settings, source)
-    quote = db.get('chat_attachment_quotes', body.attachment_quote_id)
-    if not quote or quote.get('turn_id') != body.request_id or quote['configuration'] != configuration_version(settings):
-        raise ValueError('附件识别配置已变化，请重新确认并发送')
+    configuration = configuration_version(settings)
+    if body.attachment_quote_id:
+        quote = db.get('chat_attachment_quotes', body.attachment_quote_id)
+        accepted = quote and quote.get('turn_id') == body.request_id and quote['configuration'] == configuration
+    else:
+        turn = db.get('chat_turns', body.request_id) or {}
+        accepted = (source['kind'] == 'image' and turn.get('attachment_configuration') == configuration
+                    and any(item['id'] == source['id'] for item in turn.get('attachments', [])))
+    if not accepted:
+        raise ValueError('附件识别配置已变化，请重新发送')
     if file_hash(path) != source['normalized_sha256']:
         raise ValueError('附件内容已变化，请重新上传')
     key = VERSION+':'+hashlib.sha256(json.dumps([source['id'], source['normalized_sha256'], body.text,
-                                               configuration_version(settings)], ensure_ascii=False).encode()).hexdigest()
+                                               configuration], ensure_ascii=False).encode()).hexdigest()
     if source.get('analysis_key') == key and source.get('observation'):
         observation = source['observation']
         step('knowledge', 'read_chat_attachment', '复用本次已保存的附件识别，不重新发送媒体')

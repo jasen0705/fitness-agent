@@ -17,8 +17,8 @@ from .chat_attachments import (
     MAX_CHAT_IMAGES,
     AttachmentReference,
     attachment_messages,
+    configuration_version,
     observe_attachment,
-    perception_quote,
     public_attachment,
     register_attachments,
     validate_send,
@@ -54,8 +54,8 @@ class Message(StrictModel):
                 raise ValueError('同一附件不能重复发送')
             self.attachment_id = self.attachments[0].attachment_id
             self.attachment_quote_id = self.attachments[0].attachment_quote_id
-        if bool(self.attachment_id) != bool(self.attachment_quote_id):
-            raise ValueError('附件须先获取报价并明确确认发送')
+        if self.attachment_quote_id and not self.attachment_id:
+            raise ValueError('报价必须绑定附件')
         return self
 
 
@@ -411,15 +411,17 @@ def register_conversation(app, db, settings):
             if body.attachment_id:
                 sources = [validate_send(db, settings, message, offline=getattr(app.state, 'execution_mode', '') == 'scripted_offline')
                            for message in attachment_messages(body)]
-                if len(sources) > 1 and any(source['kind'] != 'image' for source, _ in sources):
+                if len(sources) > 1 and any(source['kind'] != 'image' for source, _, _ in sources):
                     raise HTTPException(422, '多附件消息只支持图片；语音请单独发送')
-                if sum(perception_quote(settings, source)['upper_estimate_cny'] for source, _ in sources) > db.budget_summary()['remaining']:
-                    raise HTTPException(409, '剩余预算不足以识别全部图片，未发送附件')
-                for source, quote in sources:
-                    db.write(conn, 'chat_attachment_quotes', quote['id'], {**quote, 'turn_id': body.request_id})
-                source, quote = sources[0]
-                turn.update(attachment_id=source['id'], attachment_quote_id=quote['id'], attachment=public_attachment(source),
-                            attachments=[public_attachment(value) for value, _ in sources],
+                if sum(cost for _, _, cost in sources) > db.budget_summary()['remaining']:
+                    raise HTTPException(409, '剩余预算不足以识别本轮附件，未发送附件')
+                for _, quote, _ in sources:
+                    if quote:
+                        db.write(conn, 'chat_attachment_quotes', quote['id'], {**quote, 'turn_id': body.request_id})
+                source = sources[0][0]
+                turn.update(attachment_id=source['id'], attachment_quote_id=body.attachment_quote_id,
+                            attachment_configuration=configuration_version(settings), attachment=public_attachment(source),
+                            attachments=[public_attachment(value) for value, _, _ in sources],
                             attachment_refs=[ref.model_dump() for ref in body.attachments])
             db.write(conn, "chat_turns", body.request_id, turn)
             if body.thread_id:

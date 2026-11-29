@@ -11,7 +11,6 @@ export interface AttachmentQuote {
   configured:boolean;allowed:boolean;upper_estimate_cny:number|null;model:string;destination:string;message:string;
   text:string;quote_id?:string;attachment_id?:string;
   chat_model?:string;chat_destination?:string;
-  attachments?:AttachmentQuote[];
 }
 export const maxChatImages=10;
 export const chatFileAccept='.jpg,.jpeg,.png,.webp,.wav,.mp3,.m4a,.ogg,.webm,.flac,.aac';

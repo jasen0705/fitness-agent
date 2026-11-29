@@ -466,6 +466,9 @@ def test_audio_transcript_and_source_scope(setup):
     assert client.get(f"/api/chat/attachments/{source['id']}/media?thread_id={other}").status_code == 404
     assert client.post(f"/api/chat/attachments/{source['id']}/quote", json={'text': '问题', 'thread_id': other}).status_code == 404
     body = approved(client, source, text='按附件解释，先别记忆')
+    direct = {key: value for key, value in body.items() if key != 'attachment_quote_id'}
+    assert client.post('/api/chat', json=direct).status_code == 422
+    assert not calls
     client.post('/api/chat', json=body)
     turn = client.get('/api/chat?thread_id=legacy').json()[0]
     assert turn['status'] == 'completed', turn
@@ -507,7 +510,7 @@ def test_training_log_text_and_status_reach_agent_as_unconfirmed_source(setup):
     assert len(providers) == 1 and not app.state.db.list('sets') and not app.state.db.list('external_sets')
 
 
-@pytest.mark.parametrize('mutation', ['text', 'thread', 'model', 'expired', 'missing', 'budget', 'tampered', 'offline'])
+@pytest.mark.parametrize('mutation', ['text', 'thread', 'model', 'expired', 'invalid_quote', 'budget', 'tampered', 'offline'])
 def test_quote_cannot_be_repurposed_or_bypass_gates(setup, mutation):
     """任何报价或内容变动都必须在创建运行和调用模型前拒绝。"""
     app, client, calls, providers, _, settings = setup
@@ -521,8 +524,8 @@ def test_quote_cannot_be_repurposed_or_bypass_gates(setup, mutation):
         settings.vision_model = 'changed'
     elif mutation == 'expired':
         app.state.db.update('chat_attachment_quotes', body['attachment_quote_id'], expires_at=0)
-    elif mutation == 'missing':
-        del body['attachment_quote_id']
+    elif mutation == 'invalid_quote':
+        body['attachment_quote_id'] = 'unknown-quote'
     elif mutation == 'budget':
         settings.monthly_budget = .001
         app.state.db.monthly_budget = .001
@@ -705,21 +708,20 @@ def test_upload_idempotence_auth_and_offline_quote(setup):
     assert calls == []
 
 
-def multi_message(client, sources, *, request='multi-message-001', text='请解释这些图片'):
-    """每张图使用正式报价，只把已授权引用放入同一轮消息。"""
-    messages = [approved(client, source, text=text) for source in sources]
+def multi_message(sources, *, request='multi-message-001', text='请解释这些图片'):
+    """直接提交图片编号，后端按消息范围校验媒体与预算。"""
     return {'text': text, 'request_id': request, 'thread_id': 'legacy',
-            'attachments': [{key: value[key] for key in ('attachment_id', 'attachment_quote_id')} for value in messages]}
+            'attachments': [{'attachment_id': source['id']} for source in sources]}
 
 
 def test_ten_images_reach_one_agent_turn_and_reject_eleventh(setup):
     """上限在真实接口生效，十份观察一起到达 Agent，幂等重发不再次识图。"""
     app, client, calls, providers, _, _ = setup
     sources = [upload(client, request=f'multi-upload-{index:03}').json() for index in range(11)]
-    body = multi_message(client, sources)
+    body = multi_message(sources)
     assert client.post('/api/chat', json=body).status_code == 422
     assert not calls and not providers and not app.state.db.list('chat_turns')
-    body = multi_message(client, sources[:10])
+    body = multi_message(sources[:10])
     response = client.post('/api/chat', json=body)
     assert response.status_code == 200
     turn = app.state.db.get('chat_turns', body['request_id'])
@@ -734,6 +736,7 @@ def test_ten_images_reach_one_agent_turn_and_reject_eleventh(setup):
     changed['attachments'][1], changed['attachments'][2] = changed['attachments'][2], changed['attachments'][1]
     assert client.post('/api/chat', json=changed).status_code == 409
     assert not app.state.db.list('external_sets')
+    assert not app.state.db.list('chat_attachment_quotes')
 
 
 def test_multi_image_recording_keeps_per_image_identity_and_deduplicates(setup, monkeypatch):
@@ -753,10 +756,10 @@ def test_multi_image_recording_keeps_per_image_identity_and_deduplicates(setup, 
     monkeypatch.setattr(perception, 'json_completion', reading)
     perception.record = True
     sources = [upload(client, request=f'record-multi-{index:03}', content=png() + bytes([index])).json() for index in range(2)]
-    single = approved(client, sources[0], request='single-before-multi', text='记录一下')
+    single = multi_message(sources[:1], request='single-before-multi', text='记录一下')
     client.post('/api/chat', json=single)
     assert len(app.state.db.list('external_sets')) == 4
-    body = multi_message(client, sources, text='记录一下')
+    body = multi_message(sources, text='记录一下')
     client.post('/api/chat', json=body)
     turn = app.state.db.get('chat_turns', body['request_id'])
     assert turn['status'] == 'completed', turn.get('error')
@@ -765,24 +768,23 @@ def test_multi_image_recording_keeps_per_image_identity_and_deduplicates(setup, 
     assert len(receipt['record_ids']) == 8 and len(app.state.db.list('external_sets')) == 8
     assert len(calls) == 2
     assert '卧推' in receipt['card']['text'] and '划船' in receipt['card']['text']
-    repeat = multi_message(client, sources, request='record-multi-again', text='记录一下')
+    repeat = multi_message(sources, request='record-multi-again', text='记录一下')
     client.post('/api/chat', json=repeat)
     assert len(app.state.db.list('external_sets')) == 8 and len(calls) == 2
 
 
-@pytest.mark.parametrize('mutation', ['foreign', 'expired', 'changed', 'budget', 'duplicate', 'audio'])
+@pytest.mark.parametrize('mutation', ['foreign', 'changed', 'budget', 'duplicate', 'audio', 'offline'])
 def test_multi_image_validation_is_atomic_before_any_model_call(setup, mutation):
-    """任何一张的权限、报价、内容或总预算失败，整轮都不能开始识别或消费报价。"""
+    """权限、内容、配置或总预算检查失败时，整轮不开始识别。"""
     app, client, calls, _, _, settings = setup
     sources = [upload(client, request=f'atomic-multi-{index:03}').json() for index in range(2)]
     if mutation == 'audio':
         sources[1] = upload(client, filename='voice.wav', content=audio(), request='atomic-multi-voice').json()
-    body = multi_message(client, sources)
-    last = body['attachments'][1]
+    body = multi_message(sources)
     if mutation == 'foreign':
         app.state.db.update('chat_attachments', sources[1]['id'], thread_id='another-thread')
-    elif mutation == 'expired':
-        app.state.db.update('chat_attachment_quotes', last['attachment_quote_id'], expires_at=0)
+    elif mutation == 'offline':
+        app.state.execution_mode = 'scripted_offline'
     elif mutation == 'changed':
         media_path(settings, app.state.db.get('chat_attachments', sources[1]['id'])).write_bytes(b'changed')
     elif mutation == 'budget':
@@ -794,7 +796,7 @@ def test_multi_image_validation_is_atomic_before_any_model_call(setup, mutation)
         body['attachments'][1] = body['attachments'][0]
     assert client.post('/api/chat', json=body).status_code in (404, 409, 422)
     assert not calls and not app.state.db.list('chat_turns')
-    assert all(not row.get('turn_id') for row in app.state.db.list('chat_attachment_quotes'))
+    assert not app.state.db.list('chat_attachment_quotes')
 
 
 def test_multi_image_retry_preserves_successful_recognition_and_checks_all_sources(setup, monkeypatch):
@@ -811,7 +813,7 @@ def test_multi_image_retry_preserves_successful_recognition_and_checks_all_sourc
 
     monkeypatch.setattr(perception, 'json_completion', fail_second)
     sources = [upload(client, request=f'retry-multi-{index:03}').json() for index in range(2)]
-    body = multi_message(client, sources)
+    body = multi_message(sources)
     client.post('/api/chat', json=body)
     turn = app.state.db.get('chat_turns', body['request_id'])
     assert turn['status'] == 'failed' and len(turn['attachment_evidence']['attachments']) == 1

@@ -176,7 +176,7 @@ export function Conversation({threadId,onHistoryChange,onSheet,onSession,onConfi
   const [selectedRun,setSelectedRun]=useState<string|null>(null);
   const [attachments,setAttachments]=useState<ChatAttachment[]>([]),[attachmentQuote,setAttachmentQuote]=useState<AttachmentQuote|null>(null);
   const [uploadingFile,setUploadingFile]=useState<File|null>(null);
-  const fileInput=useRef<HTMLInputElement>(null),attachmentRequest=useRef('');
+  const fileInput=useRef<HTMLInputElement>(null),pendingSend=useRef<{key:string;id:string}|null>(null);
   const [updates,setUpdates]=useState<Record<string,ChatTurn>>({}),[connections,setConnections]=useState<Record<string,string>>({});
   const [text,setText]=useState(()=>sessionStorage.getItem(draftKey(context))||''),[confirmationBusy,setConfirmationBusy]=useState(false);const action=useAction();
   const confirmationLock=useRef(false),mounted=useRef(true),sentTurn=useRef<string|null>(null);
@@ -184,7 +184,7 @@ export function Conversation({threadId,onHistoryChange,onSheet,onSession,onConfi
   const turns=(history.data||[]).filter(turn=>!turn.session_id&&(turn.thread_id||'legacy')===topic).map(turn=>turn.status!=='running'||connections[turn.id]?turn:updates[turn.id]||turn);
   const runningIds=turns.filter(turn=>turn.status==='running').map(turn=>turn.id),runningKey=runningIds.join(','),running=runningIds.length>0;
   const [inspectorVisible,setInspectorVisible]=useState(false);
-  useEffect(()=>{setUpdates({});setConnections({});sentTurn.current=null;setAttachments([]);setAttachmentQuote(null);setUploadingFile(null);attachmentRequest.current='';},[context]);
+  useEffect(()=>{setUpdates({});setConnections({});sentTurn.current=null;setAttachments([]);setAttachmentQuote(null);setUploadingFile(null);pendingSend.current=null;},[context]);
   useEffect(()=>{
     if(!runningKey)return;
     const controller=new AbortController(),{signal}=controller;
@@ -237,13 +237,13 @@ export function Conversation({threadId,onHistoryChange,onSheet,onSession,onConfi
           const data=new FormData();data.append('file',file,file.name);data.set('request_id',id());
           data.set('thread_id',topic);setUploadingFile(file);
           const source=await api<ChatAttachment>('/chat/attachments',{method:'POST',body:data});
-          if(mounted.current&&currentContext.current===context){setAttachments(previous=>[...previous,source]);attachmentRequest.current='';}
+          if(mounted.current&&currentContext.current===context)setAttachments(previous=>[...previous,source]);
         }
       }finally{if(mounted.current&&currentContext.current===context)setUploadingFile(null);}
     });
   }
   function pasteAttachment(event:ClipboardEvent<HTMLTextAreaElement>) {
-    // 只截获含文件的粘贴，普通文字交给输入框；附件仍经原上传与费用确认流程。
+    // 只截获含文件的粘贴，普通文字交给输入框；粘贴和选文件共用上传逻辑。
     const files=Array.from(event.clipboardData.items).filter(item=>item.kind==='file').map(item=>item.getAsFile()).filter((file):file is File=>file!==null);
     if(!files.length)return;
     event.preventDefault();
@@ -251,22 +251,23 @@ export function Conversation({threadId,onHistoryChange,onSheet,onSession,onConfi
     void uploadAttachments(files);
   }
   function send(value:string,approved?:AttachmentQuote):Promise<void> {
-    // 请求保存后立即呈现任务并订阅真实增量；旧主题请求不能清空新主题草稿或污染当前历史。
+    // 图片直接随消息提交；相同草稿发送失败时沿用请求编号，避免重复识别。
     if(confirmationLock.current||uploadingFile||running||(attachmentQuote&&!approved))return Promise.resolve();
     return action.act(async()=>{
       const scope={thread_id:topic};
-      if(attachments.length&&!approved){
-        const quotes=await Promise.all(attachments.map(source=>post<AttachmentQuote>(`/chat/attachments/${encodeURIComponent(source.id)}/quote`,{text:value,...scope})));
-        const quote=quotes.length===1?quotes[0]:{...quotes[0],attachments:quotes,allowed:quotes.every(value=>value.allowed),configured:quotes.every(value=>value.configured),
-          upper_estimate_cny:quotes.every(value=>value.upper_estimate_cny!=null)?quotes.reduce((sum,value)=>sum+value.upper_estimate_cny!,0):null,
-          message:quotes.find(value=>!value.allowed)?.message||`本轮共 ${quotes.length} 张图片，以下为全部图片的识别费用上限。`};
-        if(mounted.current&&currentContext.current===context){setAttachmentQuote(quote);attachmentRequest.current=id();}return;
+      const audio=attachments[0]?.kind==='audio'?attachments[0]:null;
+      if(audio&&!approved){
+        const quote=await post<AttachmentQuote>(`/chat/attachments/${encodeURIComponent(audio.id)}/quote`,{text:value,...scope});
+        if(mounted.current&&currentContext.current===context)setAttachmentQuote(quote);
+        return;
       }
-      const quotes=approved?.attachments||(approved?[approved]:[]);
-      if(approved&&(!approved.allowed||quotes.length!==attachments.length||quotes.some((quote,index)=>!quote.quote_id||quote.attachment_id!==attachments[index].id)))return;
-      const turn=await post<ChatTurn>('/chat',{text:value,request_id:approved?attachmentRequest.current:id(),...scope,
-        ...(quotes.length>1?{attachments:quotes.map(quote=>({attachment_id:quote.attachment_id,attachment_quote_id:quote.quote_id}))}:approved?{attachment_id:approved.attachment_id,attachment_quote_id:approved.quote_id}:{})});
-      if(!mounted.current||currentContext.current!==context)return;setSelectedRun(turn.id);sentTurn.current=turn.id;history.setData(previous=>[...(previous||[]).filter(item=>item.id!==turn.id),turn]);setText('');setAttachments([]);setAttachmentQuote(null);attachmentRequest.current='';history.reload();onHistoryChange?.();
+      if(approved&&(!audio||!approved.allowed||!approved.quote_id||approved.attachment_id!==audio.id))return;
+      const payload={text:value,...scope,...(approved?{attachment_id:approved.attachment_id,attachment_quote_id:approved.quote_id}
+        :attachments.length?{attachments:attachments.map(source=>({attachment_id:source.id}))}:{})};
+      const key=JSON.stringify(payload);
+      if(pendingSend.current?.key!==key)pendingSend.current={key,id:id()};
+      const turn=await post<ChatTurn>('/chat',{...payload,request_id:pendingSend.current.id});
+      if(!mounted.current||currentContext.current!==context)return;setSelectedRun(turn.id);sentTurn.current=turn.id;history.setData(previous=>[...(previous||[]).filter(item=>item.id!==turn.id),turn]);setText('');setAttachments([]);setAttachmentQuote(null);pendingSend.current=null;history.reload();onHistoryChange?.();
     });
   }
   function resume(turnId:string):Promise<void> {
@@ -287,7 +288,7 @@ export function Conversation({threadId,onHistoryChange,onSheet,onSession,onConfi
           // 复用也遵守数量与语音边界，不能挤掉已经选好的图片。
           if(attachments.length>=maxChatImages)throw new Error('每条消息最多上传10张图片');
           if(attachments.length&&(source.kind!=='image'||attachments.some(value=>value.kind!=='image')))throw new Error('语音请单独发送');
-          if(!attachments.some(value=>value.id===source.id))setAttachments(previous=>[...previous,source]);attachmentRequest.current='';
+          if(!attachments.some(value=>value.id===source.id))setAttachments(previous=>[...previous,source]);
         })}/>)}</div>}
         <p className="user-bubble">{turn.text}</p></div>
         <details className="message-process"><summary>{turn.status==='running'?'正在处理…':turn.status==='failed'?'处理已中断':'查看处理过程'}{turn.steps.length>0&&` · ${turn.steps.length} 步`}</summary><ProcessPanel turn={turn}/></details>
@@ -300,7 +301,7 @@ export function Conversation({threadId,onHistoryChange,onSheet,onSession,onConfi
       </article>)}
     </div>
     <form className="chat-compose" onSubmit={e=>{e.preventDefault();if(text.trim()||attachments.length)void send(text.trim()||'请解读本次附件，说明能确定的内容和仍需核对的地方。');}}>
-      {(uploadingFile||attachments.length>0)&&<div className="compose-attachments">{attachments.map(source=><ChatAttachmentView key={source.id} source={source} disabled={action.busy||confirmationBusy||running||!!attachmentQuote} onRemove={()=>{setAttachments(previous=>previous.filter(value=>value.id!==source.id));attachmentRequest.current='';}}/>)}{uploadingFile&&<ChatUploadPreview file={uploadingFile}/>}</div>}
+      {(uploadingFile||attachments.length>0)&&<div className="compose-attachments">{attachments.map(source=><ChatAttachmentView key={source.id} source={source} disabled={action.busy||confirmationBusy||running||!!attachmentQuote} onRemove={()=>setAttachments(previous=>previous.filter(value=>value.id!==source.id))}/>)}{uploadingFile&&<ChatUploadPreview file={uploadingFile}/>}</div>}
       <input hidden type="file" multiple ref={fileInput} accept={chatFileAccept} aria-label="选择图片或语音文件" onChange={async e=>{
         // 显式携带文件名上传，并在上传结束后清空选择，避免手机浏览器提前释放文件。
         const input=e.currentTarget,files=Array.from(input.files||[]);
@@ -320,9 +321,9 @@ export function Conversation({threadId,onHistoryChange,onSheet,onSession,onConfi
     ].map(([label,prompt,description])=><button type="button" key={label} onClick={()=>setText(prompt)}><span><strong>{label}</strong><small>{description}</small></span><ArrowUpRight size={13}/></button>)}</div>}
     <p className="composer-note">训记执行训练，练记整理与分析记录。</p>
     </div>
-    {attachmentQuote&&<Modal title="发送附件" onClose={()=>{if(!action.busy)setAttachmentQuote(null);}}><p>{attachmentQuote.message}</p>
-      {attachmentQuote.configured&&<><p>识别模型：{attachmentQuote.model}<br/>附件发送至：{attachmentQuote.destination}<br/>识别后的文字交给：{attachmentQuote.chat_model} · {attachmentQuote.chat_destination}<br/>本次附件识别上限：¥{attachmentQuote.upper_estimate_cny?.toFixed(4)}，Agent 对话另计。</p><p>明确发送“记录一下”时，直接保存图片中能确定的已完成训练组；缺失字段保留为空。</p></>}
-      {action.feedback}<div className="button-row"><button className="button secondary" disabled={action.busy} onClick={()=>setAttachmentQuote(null)}>返回编辑</button>{attachmentQuote.allowed&&<button className="button primary" disabled={action.busy} onClick={()=>void send(attachmentQuote.text,attachmentQuote)}>确认识别并发送</button>}</div>
+    {attachmentQuote&&<Modal title="发送语音" onClose={()=>{if(!action.busy)setAttachmentQuote(null);}}><p>{attachmentQuote.message}</p>
+      {attachmentQuote.configured&&<p>转写模型：{attachmentQuote.model}<br/>语音发送至：{attachmentQuote.destination}<br/>转写后的文字交给：{attachmentQuote.chat_model} · {attachmentQuote.chat_destination}<br/>本次语音转写上限：¥{attachmentQuote.upper_estimate_cny?.toFixed(4)}，Agent 对话另计。</p>}
+      {action.feedback}<div className="button-row"><button className="button secondary" disabled={action.busy} onClick={()=>setAttachmentQuote(null)}>返回编辑</button>{attachmentQuote.allowed&&<button className="button primary" disabled={action.busy} onClick={()=>void send(attachmentQuote.text,attachmentQuote)}>确认转写并发送</button>}</div>
     </Modal>}
     {inspected&&inspectorVisible&&<section className="workbench-detail" aria-label="运行详情"><header className="inspector-heading"><span><PanelRight size={15}/>运行详情</span><button type="button" className="icon-button" aria-label="关闭运行详情" onClick={()=>setInspectorVisible(false)}><X size={15}/></button></header><div className="run-detail-picker"><label>选择请求记录<select aria-label="选择请求记录" value={inspected.id} onChange={e=>setSelectedRun(e.target.value)}>{turns.map((turn,index)=><option key={turn.id} value={turn.id}>{index+1}. {turn.text.slice(0,36)} · {turn.status==='running'?'运行中':turn.status==='failed'?'失败':'已保存'}</option>)}</select></label></div><RunInspector key={inspected.id} turnId={inspected.id} status={inspected.status}/></section>}
   </div>;
