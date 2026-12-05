@@ -140,9 +140,9 @@ button(media,'再次使用').props.onClick();assert.equal(reused,1);
 media.find(node=>node.type===ui.Modal).props.onClose();
 assert.ok(!sent().some(node=>node.type===ui.Modal));
 
-// 实际记录直接展示表格，无需展开；具体数值来自服务端记录。
+// 明确交付的实际记录直接展示表格；具体数值来自服务端记录。
 states.length=0;refs.length=0;
-historyData=[{id:'feedback-turn',text:'合成记录',thread_id:context,status:'completed',steps:[],card:{type:'stat',text:'这次训练已经记好。',performances:[{name:'卧推',date:'2026-10-14',sets:[{weight_kg:20,reps:10,kind:'working',set_index:1}]}]}}];
+historyData=[{id:'feedback-turn',text:'合成记录',thread_id:context,status:'completed',steps:[],card:{type:'stat',text:'查到一组训练记录。',show_training_records:true,performances:[{name:'卧推',date:'2026-10-14',sets:[{weight_kg:20,reps:10,kind:'working',set_index:1}]}]}}];
 tree=render();const reply=tree.find(node=>node.props?.card?.performances);cursor=0;
 const tableComponent=nodes(reply.type(reply.props)).find(node=>node.type===chat.TrainingHistoryTable);
 assert.ok(tableComponent);
@@ -156,12 +156,11 @@ assert.ok(receiptNodes.some(node=>node.props?.value?.text==='已记录，共 4 �
 assert.ok(receiptNodes.some(node=>node.props?.text?.includes('共 4 组')));
 assert.ok(!receiptNodes.some(node=>node.type==='details'));
 
-// 分析失败时历史是可展开的参考依据，不冒充本轮建议；成功的历史查询仍直接展示表格。
+// 已授权交付的记录在文字分析失败时仍可见；旧会话取证卡缺少标记，不展开表格。
 cursor=0;
-const incomplete=nodes(reply.type({...reply.props,card:{type:'answer',text:'本次分析未完成，可重新分析。',response_incomplete:true,cards:[{type:'stat',text:'',performances:reply.props.card.performances}]}}));
-const supporting=incomplete.find(node=>node.props?.card?.type==='stat');
-assert.equal(supporting.props.supportingRecords,true);cursor=0;
-const supportingNodes=nodes(supporting.type(supporting.props));
-assert.ok(supportingNodes.some(node=>node.type==='details'&&text(node).includes('查看已读取的参考记录')));
-assert.ok(supportingNodes.some(node=>node.type===chat.TrainingHistoryTable));
-assert.ok(!detail.some(node=>node.type==='summary'&&text(node).includes('查看已读取的参考记录')));
+const incomplete=nodes(reply.type({...reply.props,card:{...reply.props.card,response_incomplete:true}}));
+assert.ok(incomplete.some(node=>node.type===chat.TrainingHistoryTable));
+cursor=0;
+const {show_training_records,...legacyRecord}=reply.props.card;
+const legacy=nodes(reply.type({...reply.props,card:legacyRecord}));
+assert.ok(!legacy.some(node=>node.type===chat.TrainingHistoryTable));

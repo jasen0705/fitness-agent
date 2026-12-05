@@ -236,7 +236,7 @@ def test_history_records_remain_visible_when_analysis_cannot_finish(app, review)
     confirm_external_records(db, ExternalRecordsConfirm(preview_id=preview['preview_id'],
         accepted_row_ids=[row['row_id'] for row in preview['rows']]))
     before = deepcopy(db.list('external_sets'))
-    provider = reviewing([call('get_history'), answer(), review])
+    provider = reviewing([call('get_history', {'show_records': True}), answer(), review])
     card, _, stored = run(db, provider, text='这是历史训练记录，整理成表格')
     assert card['quality']['status'] in {'blocked', 'unverified'}
     assert '这是历史训练记录，整理成表格' in card['text'] and '核验' not in card['text']

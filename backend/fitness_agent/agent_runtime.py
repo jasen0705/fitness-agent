@@ -677,6 +677,10 @@ class AgentRuntime:
             if checkpoint_write:
                 self.check_versions(state)
             result = runner.tools.invoke(name, args, key)
+            if name == 'get_history' and frame['agent'] == 'coordinator' and args.get('show_records') is True and result.get('performances'):
+                card_key = 'history:' + json.dumps(args, sort_keys=True)
+                runner.tools.add_card(card_key, {'type': 'stat', 'text': '', 'show_training_records': True,
+                                                'performances': result['performances']})
             if name == 'record_training_attachment':
                 runner.current_state.setdefault('attachment', {})['record_result'] = result
             runner.trace.append({"agent": frame["agent"], "tool": name, "args": args, "success": not bool(result.get("error")),
@@ -953,7 +957,8 @@ class AgentRuntime:
             only_summaries = bool(runner.tools.cards) and all(card["type"] == "longitudinal_context" for card in runner.tools.cards)
             state["answer"] = ("这次文字回答仍有依据缺口。已查到的记录汇总可在下方核对；未作训练或饮食安排。" if only_summaries else
                                "回答中的依据或执行条件仍有缺口，这次没能完成分析。你可以让我重新分析同一问题，或补充希望优先解决的部分。")
-            state['answer'] = record_data_fallback(runner.tools.cards, state['current_state'].get('attachment'), request=runner.body.text) or state['answer']
+            state['answer'] = record_data_fallback(runner.tools.cards, state['current_state'].get('attachment'),
+                                                   request=runner.body.text, facts=runner.facts) or state['answer']
         self.sync_answer(state)
         return self.save(state)
 
@@ -964,7 +969,8 @@ class AgentRuntime:
         only_summaries = bool(runner.tools.cards) and all(card["type"] == "longitudinal_context" for card in runner.tools.cards)
         state["answer"] = ("这次文字回答未完成证据核验。已查到的记录汇总可在下方核对；未作训练或饮食安排。" if only_summaries else
                            "这次分析没能完成，暂时无法给出可靠结论。你可以让我重新分析同一问题，或补充希望优先解决的部分。")
-        state['answer'] = record_data_fallback(runner.tools.cards, state['current_state'].get('attachment'), request=runner.body.text) or state['answer']
+        state['answer'] = record_data_fallback(runner.tools.cards, state['current_state'].get('attachment'),
+                                               request=runner.body.text, facts=runner.facts) or state['answer']
         runner.trace.append({"agent": "reviewer", "tool": "review", "success": False, "error": reason})
         self.sync_answer(state)
         return self.save(state)

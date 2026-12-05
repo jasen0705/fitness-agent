@@ -199,11 +199,11 @@ def test_saved_record_feedback_can_read_actual_history(setup):
     assert history_results[0]['summary']['recorded_sets_count'] == 5
     assert turn['run_usage']['model_calls'] == 4 and len(calls) == 1
     assert turn['card']['text'].count('？') == 1
-    assert turn['card']['cards'][0]['performances']
+    assert not any(child.get('performances') for child in turn['card']['cards'])
 
 
 def test_two_large_histories_fit_generation_and_review_after_recording(setup):
-    """实际读取两份大历史后，生成和复查都用有界输入，原始记录卡完整保留。"""
+    """两份大历史仍可供生成和复查，原记录不被当作回执卡片重复展示。"""
     from fitness_agent.context_management import estimate_tokens
 
     app, client, _calls, _providers, perception, settings = setup
@@ -221,11 +221,13 @@ def test_two_large_histories_fit_generation_and_review_after_recording(setup):
         return {'role': 'assistant', 'content': '本次4组已经保存。已查询实际历史，重量口径未注明，先不判断进步。'}
 
     def review(messages, tools):
-        """复查展示卡也不得携带无限重复原文。"""
+        """两份训练历史都通过有界证据传给复查，不重复放进公开卡片。"""
         assert estimate_tokens(messages, tools) + settings.chat_max_output_tokens <= settings.chat_context_budget_tokens
         packet = json.loads(messages[-1]['content'])
-        assert len(packet['cards']) == 2
-        assert all(card['model_projection']['source_sets'] > 0 for card in packet['cards'])
+        history_evidence = [row['result'] for row in packet['evidence'] if row['tool'] == 'get_history']
+        assert len(history_evidence) == 2
+        assert all(result['model_projection']['source_sets'] > 0 for result in history_evidence)
+        assert not any(card.get('performances') for card in packet['cards'])
         return {'role': 'assistant', 'content': '{"status":"pass","issues":[]}'}
 
     provider = ScriptedProvider([
@@ -240,7 +242,7 @@ def test_two_large_histories_fit_generation_and_review_after_recording(setup):
     turn = app.state.db.get('chat_turns', body['request_id'])
     assert turn['status'] == 'completed' and turn['card']['quality']['status'] == 'passed', turn.get('error')
     assert len(app.state.db.list('external_sets')) == 64
-    assert 'raw_text' in turn['card']['cards'][0]['performances'][-1]['sets'][0]
+    assert not any(child.get('performances') for child in turn['card']['cards'])
 
 
 def test_feedback_failure_preserves_successful_record_and_receipt(setup):
@@ -319,8 +321,9 @@ def test_record_tool_does_not_depend_on_fixed_user_phrasing(setup, text):
     assert app.state.db.get('chat_turns', body['request_id'])['attachment_record_result']['imported_sets'] == 4
 
 
-def test_read_only_training_image_keeps_table_when_analysis_fails(setup):
-    """只整理截图不授权记账；分析失败也能按识别数据展示表格，不能冒充已保存。"""
+@pytest.mark.parametrize('text', ['这是之前练的，帮我整理，不保存', '结合这个，下一次怎么练？'])
+def test_read_only_training_image_keeps_evidence_when_analysis_fails(setup, text):
+    """正文失败时保留截图观察供用户查看，避免用长表冒充已经完成的分析。"""
     app, client, _, _, perception, settings = setup
     perception.reading = training_reading()
     provider = ScriptedProvider([{'role': 'assistant', 'content': '模型的分析'},
@@ -329,14 +332,17 @@ def test_read_only_training_image_keeps_table_when_analysis_fails(setup):
     provider.close = lambda: None
     app.state.chat_provider_factory = lambda *_: provider
     source = upload(client).json()
-    body = approved(client, source, text='这是之前练的，帮我整理，不保存')
+    body = approved(client, source, text=text)
     client.post('/api/chat', json=body)
-    card = client.get('/api/chat?thread_id=legacy').json()[0]['card']
-    assert '| 日期 | 动作 | 组次 | 重量 | 次数 / 时长 | 状态 |' in card['text']
-    assert '| 0 kg | 10 次 | 已完成 |' in card['text']
-    assert '| 未记录 | 10 次 | 已完成 |' in card['text']
-    assert '| 20 kg | 0 次 | 已完成 |' in card['text']
-    assert '计划 |' in card['text']
+    turn = client.get('/api/chat?thread_id=legacy').json()[0]
+    card = turn['card']
+    attachment = turn['attachment']
+    items = attachment['observation']['training']['items']
+    assert {item['weight'] for item in items} >= {'0', '20', None}
+    assert any(item['reps'] == '0' for item in items)
+    assert any(item['status'] == 'planned' for item in items)
+    assert card['response_incomplete'] and '重新分析这个问题' in card['text']
+    assert '| 日期 | 动作 |' not in card['text']
     assert '核验' not in card['text'] and '已保存' not in card['text']
     assert not app.state.db.list('external_sets')
 

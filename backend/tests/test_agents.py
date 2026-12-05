@@ -90,9 +90,9 @@ def test_history_counts_unknown_legacy_kinds_and_delegates_facts(app):
         return {"role": "assistant", "content": "实际三组；一组递减，一组正式，一组组别未知。"}
 
     provider = ScriptedProvider([call("delegate", {"agent": "history", "task": "核对实际组数与组别"}),
-                                 call("get_history"), child_answer, main_answer])
+                                 call("get_history", {"show_records": True}), child_answer, main_answer])
     card, _, _ = run(db, provider)
-    assert "未知" in card["text"] and len(db.list("sets")) == 3
+    assert "未知" in card["text"] and not card['cards'] and len(db.list("sets")) == 3
 
 
 def test_specialist_failure_is_returned_to_coordinator(app):

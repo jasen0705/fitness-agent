@@ -123,6 +123,7 @@ class HistoryQuery(StrictModel):
     equipment: str = Field(default="", max_length=100)
     limit: int = Field(default=5, ge=1, le=20,
         description="最近匹配会话的数量，不是动作数或组数；只需一次时填1，单次内的实际组不截断")
+    show_records: bool = Field(default=False, description="仅当用户本轮明确要看或列出已完成训练明细时，由主 Agent 设为 true。作为分析、对比、建议或复用方案的证据时保持 false。")
 
 
 class AttachmentRecording(StrictModel):
@@ -652,7 +653,6 @@ class AgentTools:
         found.sort(key=lambda performance: performance.get("date") or "", reverse=True)
         selected_sessions = list(dict.fromkeys(performance["session_id"] for performance in found))[:args.limit]
         found = [performance for performance in found if performance["session_id"] in selected_sessions]
-        self.add_card("history:" + str(args.model_dump()), {"type": "stat", "text": "", "performances": found})
         selected_rows = [row for performance in found for row in performance["sets"]]
         counts = {kind: sum(row.get("kind") == kind for row in selected_rows)
                   for kind in ("warmup", "working", "drop")}

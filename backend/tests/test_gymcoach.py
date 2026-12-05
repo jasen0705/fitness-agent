@@ -108,8 +108,8 @@ def test_failed_prefill_is_not_empty_history_and_tools_can_recover(app, monkeypa
 
 
 @pytest.mark.parametrize('has_history', [False, True])
-@pytest.mark.parametrize('question', ['我明天练背', '那接下来呢？', '查一下前几次都练了什么'])
-def test_empty_saved_arrangements_preserve_history_and_do_not_require_creation(app, question, has_history):
+@pytest.mark.parametrize('question, show_records', [('我明天练背', False), ('那接下来呢？', False), ('查一下前几次都练了什么', True)])
+def test_empty_saved_arrangements_preserve_history_and_do_not_require_creation(app, question, show_records, has_history):
     """真实空目录不阻断后续查记录或回答，且不自动建安排；不验证替身的语义判断能力。"""
     if has_history:
         seed(app.state.db, 'previous', '2026-11-02')
@@ -120,7 +120,7 @@ def test_empty_saved_arrangements_preserve_history_and_do_not_require_creation(a
         assert catalog['sheets_page']['total'] == 0 and catalog['active_sessions'] == []
         assert '不是训练历史' in catalog['notice'] and '不要求用户先保存安排' in catalog['notice']
         assert any(row['role'] == 'user' and row['content'] == question for row in messages)
-        return call('get_history', call_id='history-after-empty-catalog')
+        return call('get_history', {'show_records': show_records}, call_id='history-after-empty-catalog')
 
     def respond(messages, tools):
         """按真实查询结果生成脚本回复，区分无匹配记录与未保存安排。"""
@@ -133,7 +133,8 @@ def test_empty_saved_arrangements_preserve_history_and_do_not_require_creation(a
     assert card['agent_usage']['model_calls'] == 3 and not card['response_incomplete']
     assert not app.state.db.list('sheets') and not app.state.db.list('sessions')
     assert len(app.state.db.list('external_sets')) == int(has_history)
-    assert len(card['cards'][1]['performances']) == int(has_history)
+    history_cards = [child for child in card['cards'] if child.get('performances')]
+    assert len(history_cards) == int(has_history and show_records)
 
 
 def test_coach_recording_uses_real_receipt_and_retries_do_not_duplicate(setup):

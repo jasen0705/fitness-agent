@@ -19,36 +19,23 @@ def table_cell(value):
     return str(value).replace('\\', '\\\\').replace('|', '\\|').replace('\n', ' ').replace('\r', ' ').replace('<', '&lt;').replace('>', '&gt;')
 
 
-def record_data_fallback(cards, attachment, *, request=None):
-    """失败时保留记录作为依据，不让已查询的数据类型覆盖本轮用户目的。"""
-    has_records = any(card.get('performances') for card in cards)
+def record_data_fallback(cards, attachment, *, request=None, facts=()):
+    """分析失败时保留请求及证据读取状态，只有明确展示的记录卡出现在正文下方。"""
+    show_records = any(card.get('show_training_records') is True and card.get('performances') for card in cards)
+    has_records = (any(card.get('performances') for card in cards)
+                   or any(fact['tool'] == 'get_history' and fact['result'].get('performances') for fact in facts))
     images = (attachment or {}).get('attachments') or [attachment or {}]
-    items = [item for image in images for item in (image.get('observation', {}).get('training') or {}).get('items', [])]
-    purpose = None
-    if request and (has_records or items):
-        question = table_cell(' '.join(request.split())[:180])
-        purpose = (f'你问的是：“{question}”。这次分析没有完成，暂时不能据此给出可靠结论。'
-                '已读取的记录仍保留在下方，读取成功不代表已回答你的问题。'
-                '你可以让我重新分析这个问题；不需要重新上传或保存这些记录。')
-        if has_records:
-            return purpose
-    if any(card.get('performances') for card in cards):
-        return '按你的历史记录整理如下。这次分析暂时没能完成，记录明细可以正常查看。'
-    if not items:
+    has_attachment = any((image.get('observation', {}).get('training') or {}).get('items') for image in images)
+    if not (has_records or has_attachment):
         return None
-    lines = ['按你提供的训练记录整理如下。', '', '| 日期 | 动作 | 组次 | 重量 | 次数 / 时长 | 状态 |',
-             '| --- | --- | --- | --- | --- | --- |']
-    statuses = {'completed': '已完成', 'planned': '计划', 'incomplete': '未完成', 'unknown': '未注明'}
-    for item in items:
-        weight = item.get('weight')
-        weight_text = '未记录' if weight is None else str(weight) + ' ' + (item.get('unit') or '（单位未注明）')
-        reps = item.get('reps')
-        reps_text = '未记录' if reps is None else str(reps) + {'repetitions': ' 次', 'seconds': ' 秒'}.get(item.get('reps_unit'), '（单位未注明）')
-        cells = [item.get('date') or '未记录', item['exercise'], item.get('set_label') or '未注明', weight_text,
-                 reps_text, statuses.get(item.get('status'), '未注明')]
-        lines.append('| ' + ' | '.join(table_cell(value) for value in cells) + ' |')
-    records = '\n'.join(lines)
-    return purpose + '\n\n' + records if purpose else records + '\n\n这次分析暂时没能完成，以上按原记录展示。'
+    if request:
+        question = table_cell(' '.join(request.split())[:180])
+        lead = f'你问的是：“{question}”。'
+    else:
+        lead = ''
+    if show_records:
+        return lead + '已查到你要看的训练记录，明细见下表。这次没有完成进一步分析。'
+    return lead + '记录已读取，这次分析没有完成。你可以让我重新分析这个问题，记录无需再上传。'
 
 
 def record_training_attachment(db, settings, body, source_quote, turn_id=None):
@@ -185,8 +172,10 @@ def with_record_receipt(card, receipt, db=None, turn=None):
             if matching_screenshot_records(conn, records, {row['source']['id'] for row in records}):
                 content['duplicate_warning'] = '历史中还存在这份训练的重复截图记录，尚未合并；本次表格仅展示这份记录。'
     def without_history(child):
-        """本次回执不混入全库历史；原始查询仍在运行详情和历史查询中保留。"""
-        return {**child, 'cards': [without_history(row) for row in child.get('cards', []) if row.get('type') not in {'record_receipt', 'record_feedback'} and not row.get('performances')]}
+        """保留用户另外指定要看的历史，过滤旧模板混入的取证明细。"""
+        return {**child, 'cards': [without_history(row) for row in child.get('cards', [])
+            if row.get('type') not in {'record_receipt', 'record_feedback'}
+            and (not row.get('performances') or row.get('show_training_records') is True)]}
     children = without_history(card)['cards']
     feedback = card.get('text', '')
     card['text'] = ''
