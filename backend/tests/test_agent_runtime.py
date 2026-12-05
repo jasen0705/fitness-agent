@@ -53,6 +53,7 @@ def test_fee_budget_can_close_tools_without_losing_facts_or_skipping_review(app)
     provider = ScriptedProvider([call('get_profile', {'fields': ['goal']}), reject_catalog, finish,
         {'role': 'assistant', 'content': '{"status":"pass","issues":[]}'}])
     provider.settings.chat_review_enabled = True
+    provider.settings.chat_review_mode = "always"
     card, _, _ = run(app.state.db, provider, request_id='fee-budget-finalize-01')
     assert card['quality']['status'] == 'passed' and card['agent_usage']['tool_calls'] == 1
     assert [row['tool'] for row in card['trace']][-2:] == ['budget_finalize', 'review']

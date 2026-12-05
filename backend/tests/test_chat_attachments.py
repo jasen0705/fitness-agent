@@ -233,7 +233,7 @@ def test_two_large_histories_fit_generation_and_review_after_recording(setup):
         call('record_training_attachment', {'source_quote': '帮我存进训练历史，顺便说说表现'}),
         call('get_history', {'query': '卧推'}), call('get_history', {}), answer, review,
     ])
-    provider.settings, provider.close = settings.model_copy(update={'chat_review_enabled': True}), lambda: None
+    provider.settings, provider.close = settings.model_copy(update={'chat_review_enabled': True, 'chat_review_mode': 'always'}), lambda: None
     app.state.chat_provider_factory = lambda *_: provider
     body = approved(client, upload(client).json(), text='帮我存进训练历史，顺便说说表现')
     client.post('/api/chat', json=body)
@@ -325,7 +325,7 @@ def test_read_only_training_image_keeps_table_when_analysis_fails(setup):
     perception.reading = training_reading()
     provider = ScriptedProvider([{'role': 'assistant', 'content': '模型的分析'},
                                  {'role': 'assistant', 'content': 'invalid review JSON'}])
-    provider.settings = settings.model_copy(update={'chat_review_enabled': True})
+    provider.settings = settings.model_copy(update={'chat_review_enabled': True, 'chat_review_mode': 'always'})
     provider.close = lambda: None
     app.state.chat_provider_factory = lambda *_: provider
     source = upload(client).json()
@@ -351,7 +351,7 @@ def test_unverified_analysis_cannot_hide_committed_receipt(setup):
         {'role': 'assistant', 'content': '这次训练已经记好了。'},
         {'role': 'assistant', 'content': 'invalid review JSON'},
     ])
-    provider.settings = settings.model_copy(update={'chat_review_enabled': True})
+    provider.settings = settings.model_copy(update={'chat_review_enabled': True, 'chat_review_mode': 'always'})
     provider.close = lambda: None
     app.state.chat_provider_factory = lambda *_: provider
     source = upload(client).json()

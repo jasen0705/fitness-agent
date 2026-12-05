@@ -63,7 +63,8 @@ class ScriptedProvider:
                 prepared.append((call("load_tools", {"names": list(dict.fromkeys(names))}), True))
             prepared.append((response, False))
         self.responses = iter(prepared)
-        self.settings = Settings(_env_file=None).model_copy(update={"chat_review_enabled": review, 'chat_tool_mode': tool_mode, "chat_query_review": "off"})
+        self.settings = Settings(_env_file=None).model_copy(update={"chat_review_enabled": review,
+            "chat_review_mode": "always", "chat_optimistic_stream": False, "chat_tool_mode": tool_mode, "chat_query_review": "off"})
 
     def complete(self, messages, tools, request_key, *args, **kwargs):
         """仅跳过夹具自动补的多余加载；显式加载、越权及意外调用继续真实暴露。"""
@@ -815,6 +816,8 @@ def experiment_config(settings, live, judge):
         judge_code_sha256=hashlib.sha256(inspect.getsource(make_judge).encode()).hexdigest(),
         judge=judge, judge_prompt_sha256=hashlib.sha256(JUDGE_PROMPT.encode()).hexdigest(),
         agent_review=settings.chat_review_enabled if live else "only-injected-review-failure",
+        review_input_rate=settings.chat_review_input_per_million if live else None,
+        review_output_rate=settings.chat_review_output_per_million if live else None,
         monthly_budget=settings.monthly_budget if live else None,
         model=(settings.chat_model or settings.vision_model) if live else "scripted-offline",
         endpoint_sha256=hashlib.sha256((settings.chat_api_base_url or settings.api_base_url).encode()).hexdigest() if live else None,
@@ -824,7 +827,13 @@ def experiment_config(settings, live, judge):
     controls['runtime_version'] = RUNTIME_VERSION
     controls.update(jev_model=settings.jev_model, jev_endpoint_sha256=hashlib.sha256(settings.jev_api_base_url.encode()).hexdigest(),
         jev_estimated_cost_per_call=settings.jev_cost_per_call, jev_trial_until=str(settings.jev_trial_until) if settings.jev_trial_until else None)
+    review_mode = "only-injected-review-failure"
+    if live:
+        review_mode = settings.chat_review_mode if settings.chat_review_enabled and settings.chat_coach_backend != 'gymcoach' else "off"
     return {"controls": controls, "techniques": {"tool_mode": settings.chat_tool_mode, "query_review": settings.chat_query_review,
+                "answer_review_mode": review_mode,
+                "answer_review_model": settings.chat_review_model if live else None,
+                "optimistic_stream": settings.chat_optimistic_stream if live else False,
                 "memory_context": "user_selected_planning_only_reference_on_demand",
                 "response_contract":"public_scalar_field_whitelist", "response_contract_fields_sha256":hashlib.sha256(json.dumps(sorted(PUBLIC_FIELDS)).encode()).hexdigest(),
                 "training_catalog": "sql_filtered_paged", "training_references": "opaque_locators_fresh", "nutrition_continuation": "explicit_predecessor", "training_calendar":"atomic_date_and_adopted_targets", "training_move_preparation":"native_atomic_explicit_replace", "delegation_tool_scope":"operation_bound_subset_preloaded", "training_move_dates":"server_relative_or_iso"},

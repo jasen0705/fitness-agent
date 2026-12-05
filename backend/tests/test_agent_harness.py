@@ -98,6 +98,7 @@ def test_child_stop_does_not_disable_coordinator_and_review_still_runs(app):
         {"role": "assistant", "content": '{"status":"pass","issues":[]}'},
     ])
     provider.settings.chat_review_enabled = True
+    provider.settings.chat_review_mode = "always"
     card, _, _ = run(app.state.db, provider)
     assert provider.seen[2][1] == [] and provider.seen[3][1]
     assert card["agent_usage"] == {"model_calls": 6, "tool_calls": 3, "delegations": 1}

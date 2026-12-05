@@ -139,7 +139,7 @@ def test_revision_receives_the_same_statistical_definitions_as_reviewer(app):
         {"role": "assistant", "content": "资料已读取"}, {"role": "assistant", "content": "合成待核对回答"},
         {"role": "assistant", "content": '{"status":"revise","issues":[{"claim":"均值口径","reason":"应保留样本限制","evidence_id":null}]}'},
         revise, {"role": "assistant", "content": '{"status":"pass","issues":[]}'}])
-    model.settings = model.settings.model_copy(update={"chat_review_enabled": True})
+    model.settings = model.settings.model_copy(update={"chat_review_enabled": True, "chat_review_mode": "always"})
     card, _, _ = run(app.state.db, model)
     assert card["quality"]["status"] == "revised" and card["quality"]["review_calls"] == 2
     assert not app.state.db.list("nutrition_plans") and not app.state.db.list("nutrition_plan_proposals")
@@ -197,6 +197,8 @@ def reviewing(responses, max_calls=12):
     """沿用脚本模型并显式开启真实图中的复查节点，不请求付费模型。"""
     provider = ScriptedProvider(responses, max_calls=max_calls)
     provider.settings.chat_review_enabled = True
+    provider.settings.chat_review_mode = "always"
+    provider.settings.chat_optimistic_stream = False
     return provider
 
 

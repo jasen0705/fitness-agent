@@ -215,6 +215,7 @@ def test_progressive_child_can_load_twice_then_deliver_whole_candidate(runner, t
     provider = BoundedProvider(responses)
     provider.settings.chat_tool_mode = 'progressive'
     provider.settings.chat_review_enabled = True
+    provider.settings.chat_review_mode = "always"
     provider.settings.chat_context_budget_tokens = 64000
     provider.settings.chat_max_output_tokens = 8192
     card, _, _ = run(db, provider, text='让训练Agent按既有规则准备完整整单；不采用。只返回JSON：{"status":候选状态}。',

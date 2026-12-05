@@ -228,7 +228,7 @@ CATALOG = {
     "get_training_summary": (TrainingWindow, "按明确起止日期统计本地实际组与导入组，支持日/周/月和动作关键词。年度趋势先用此工具，不从get_history最近几次推测整年。统计为完整窗口，明细有界；缺失重量/次数不按零计。容量不等于强度、疲劳或加重能力。"),
     "get_xunji_template": (TemplateHandoffQuery, "读取已保存方案的训记模板交付稿、官方动作名候选与缺项；choices指定平替，names明确指定官方动作名。此稿仅供核对与手动录入，不表示已经导入训记。"),
     "get_profile": (ProfileFields, "只读取本次建议需要的个人字段；缺失值不猜测。"),
-    "get_training_state": (TrainingStateQuery, "查询已保存训练安排或当前执行进度；普通建议无需预先保存安排。活动会话参数留空；普通主题用query标题关键词、status和offset/limit查训练单。sheets_page给总数、has_more、next_offset，非完整第一页时不要说不存在。目录按创建顺序，不是最近实际训练；active_sessions另列进行中会话，不受训练单分页影响。"),
+    "get_training_state": (TrainingStateQuery, "按标题和状态分页查训练单，或读取当前会话进度。普通建议无需预先保存安排；活动会话参数留空。普通主题用query、status和offset/limit。sheets_page给总数、has_more、next_offset，非完整第一页时不要说不存在。目录按创建顺序，不是最近实际训练；active_sessions另列进行中会话，不受训练单分页影响。"),
     "get_training_sheet": (Identity, "读取可编辑训练单全部参数、组合、平替和最新待确认候选。连续修改前先读此工具，不把原计划当作调整后参数。"),
     "get_next_training": (NextTrainingQuery, "按已设双进阶规则计算已有训练安排的下一次执行参数；普通建议无需此工具。返回正式组、余力、器械口径、日期、缺项与评估版本。auto双进阶、repeat重复、lighter按用户步长减轻。缺项限制具体负荷，不能编规则或保证可执行；保存安排本身不等于已满足自动计算条件。"),
     "propose_next_training": (NextTrainingProposal, "引用get_next_training或load_assessment的训练单版本和assessment_version，重验后生成待确认安排。不采用、不开始、不改规则/事实。缺项须用户核对，已有候选通过propose_training_update续改。"),

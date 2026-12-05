@@ -44,6 +44,7 @@ def test_real_graph_distinguishes_roles_review_and_revision_without_content(app,
     provider = ScriptedProvider([call('delegate', {'agent': 'training', 'task': '仅解释'}),
         answer('子任务回答'), answer('待核对说明'), verdict('revise'), answer('缺项保持未知。'), verdict()])
     provider.settings.chat_review_enabled = True
+    provider.settings.chat_review_mode = "always"
     card, _, _ = run(app.state.db, provider, text='PRIVATE_USER_DATA', request_id='private-request-sentinel')
     rows = card['context_manifest']['model_attempts']
     assert len(rows) == 6 and [row['ordinal'] for row in rows] == list(range(1, 7))
@@ -71,6 +72,7 @@ def test_budget_refusal_and_readonly_fallback_are_distinct_attempts(app, clock):
     provider = ScriptedProvider([call('get_profile', {'fields': ['goal']}), reject,
         answer('资料已读，未执行变更。'), verdict()])
     provider.settings.chat_review_enabled = True
+    provider.settings.chat_review_mode = "always"
     card, _, _ = run(app.state.db, provider)
     rows = card['context_manifest']['model_attempts']
     assert [row['stage'] for row in rows] == ['generation', 'generation', 'budget_final', 'review']
@@ -95,6 +97,7 @@ def test_returned_malformed_review_is_not_a_passed_answer(app, clock):
     """审核Provider返回了文本，只代表返回成功，JSON协议无效仍必须未核验。"""
     provider = ScriptedProvider([answer('候选说明'), answer('不是有效审核JSON')])
     provider.settings.chat_review_enabled = True
+    provider.settings.chat_review_mode = "always"
     card, _, _ = run(app.state.db, provider)
     summary = summarize_model_attempts([{'card': card}])
     assert summary['returned'] == 2 and summary['errors'] == 0
@@ -114,6 +117,7 @@ def test_review_context_refusal_is_not_a_provider_attempt(app, clock, monkeypatc
     monkeypatch.setattr(AgentRuntime, 'context_allowed', allow)
     provider = ScriptedProvider([answer('待核对回答')])
     provider.settings.chat_review_enabled = True
+    provider.settings.chat_review_mode = "always"
     card, _, _ = run(app.state.db, provider)
     assert card['quality']['status'] == 'unverified' and card['agent_usage']['model_calls'] == 2
     assert summarize_model_attempts([{'card': card}])['attempts'] == len(provider.seen) == 1

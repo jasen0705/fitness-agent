@@ -129,6 +129,7 @@ def test_real_model_input_and_reviewer_keep_large_statistics(app):
 
     model = ScriptedProvider([call("get_training_summary", args), answer, review])
     model.settings.chat_review_enabled = True
+    model.settings.chat_review_mode = "always"
     card, _, saved = run(app.state.db, model, "查询全窗训练统计，不要开始或记组")
     assert card["quality"]["status"] == "passed" and card["agent_usage"]["model_calls"] == 3
     assert saved and not app.state.db.list("proposals")

@@ -1,4 +1,4 @@
-"""LangGraph 对话运行时：模型、单个工具和委派回交分别检查点化。"""
+"""LangGraph 对话运行时：模型、工具批次和委派回交分别检查点化。"""
 import hashlib
 import json
 import time
@@ -14,7 +14,6 @@ from pydantic import ValidationError
 from .agent_guidance import load_guidance, role_guidance
 from .agent_harness import AgentHarness, HarnessBlocked
 from .agent_tools import CATALOG, READ_ONLY_TOOLS, READ_TOOLS
-from .system_actions import RECEIPT_TOOLS
 from .agents import DELEGATE_SPEC, SPECIALISTS, Delegation, visible_stream_text
 from .answer_quality import parse_review, review_context_guidance, review_messages
 from .chat_threads import separate_title
@@ -26,16 +25,40 @@ from .model_observations import observe_model_call
 from .providers import ConfigurationError, ProviderError
 from .query_review import QueryReviewBlocked
 from .response_contracts import contract_issue
+from .system_actions import RECEIPT_TOOLS
 from .tool_loading import LoadTools, validated_tools, visible_specs
 from .training_programs import PROGRAM_TOOLS, program_view
 
-RUNTIME_VERSION = 68
+RUNTIME_VERSION = 69
+
+DEFAULT_PRELOADED_TOOLS = (
+    "get_history",
+    "get_training_state",
+    "get_body_constraints",
+    "get_nutrition_state",
+    "record_meal",
+    "search_foods",
+    "get_memories",
+)
+
+REVIEW_CARDS = frozenset({
+    "plan_confirm", "training_update", "proposal", "replacement", "nutrition_plan", "training_schedule",
+    "training_program", "personal_training", "personal_record", "memory",
+})
+
+
+def initial_coordinator_tools(mode, decision):
+    """首轮输入估算和运行共用目录，决策选出的工具仍受协调角色权限约束。"""
+    allowed = AgentHarness.frame_tools({"agent": "coordinator"})
+    selected = (decision or {}).get("preloaded_tools") or (DEFAULT_PRELOADED_TOOLS if mode == "progressive" else ())
+    return allowed, [name for name in selected if name in allowed]
 
 
 class RunState(TypedDict):
     """仅保存可序列化的数据；连接、回调和密钥不进入检查点。"""
     request: dict
     query_review_mode: str
+    answer_review: dict
     frames: list[dict]
     calls: int
     tool_count: int
@@ -119,11 +142,14 @@ class AgentRuntime:
                   "recursion_limit": 160}
         selected = {item["id"] for item in runner.context_manifest["selected"]}
         history = [{"id": group["id"], "count": len(group["messages"])} for group in runner.history_candidates if group["id"] in selected]
+        mode = runner.provider.settings.chat_tool_mode
+        _, loaded = initial_coordinator_tools(mode, runner.current_state.get("decision_routing"))
         initial = {"request": runner.body.model_dump(), "query_review_mode": runner.provider.settings.chat_query_review,
+                   "answer_review": {"mode": runner.review_mode, "model": runner.provider.settings.chat_review_model
+                                     if runner.review_enabled else None},
                    "frames": [{"agent": "coordinator", "messages": messages,
                    "history_groups": history, "rounds": runner.execution_limit, "round": 0,
-                   "tool_mode": runner.provider.settings.chat_tool_mode,
-                   "loaded_tools": (runner.current_state.get('decision_routing') or {}).get('preloaded_tools', [])}],
+                   "tool_mode": mode, "loaded_tools": loaded}],
                    "calls": 0, "tool_count": 0, "delegate_count": 0,
                    "facts": deepcopy(runner.facts), "cards": [], "card_keys": [], "evidence_count": 0, "current_state": runner.current_state,
                    "message_offset": runner.message_offset, "thread_title": None, "answer": "", "messages": [],
@@ -137,6 +163,8 @@ class AgentRuntime:
                     raise ValueError("对话请求编号已用于不同内容")
                 if saved.next and saved.values.get("query_review_mode") != initial["query_review_mode"]:
                     raise ValueError("查询语义核对模式已变化，请发送新问题；已保存卡片保留")
+                if saved.next and saved.values.get("answer_review") != initial["answer_review"]:
+                    raise ValueError("回答复查设置已变化，请发送新问题；已保存卡片保留")
                 if saved.next and saved.values['context_manifest'].get('coach_backend', 'standard') != initial['context_manifest']['coach_backend']:
                     raise ValueError('教练对话后端已变化，请发送新问题；已保存记录保留')
                 if saved.next and saved.values['current_state'].get('decision_routing') != initial['current_state'].get('decision_routing'):
@@ -156,7 +184,8 @@ class AgentRuntime:
             else:
                 state = graph.invoke(initial, config, durability="sync")
         self.save(self.restore(state))
-        if runner.stream and runner.review_enabled:
+        keep_buffered = runner.review_enabled and not runner.provider.settings.chat_optimistic_stream
+        if runner.stream and (keep_buffered or state["quality"]["status"] in {"revised", "blocked", "unverified"}):
             runner.stream(state["answer"])
         return state["answer"]
 
@@ -431,7 +460,7 @@ class AgentRuntime:
         return estimated + output_tokens <= runner.provider.settings.chat_context_budget_tokens
 
     def model(self, state):
-        """保留原生消息续接；启用复查时缓冲候选，核验后才公开正文。"""
+        """保留原生消息续接，允许主 Agent 的正文先作为流式草稿显示。"""
         state = self.restore(state)
         runner, frame = self.runner, state["frames"][-1]
         main = frame["agent"] == "coordinator"
@@ -440,14 +469,14 @@ class AgentRuntime:
         specs = [] if frame["final"] else visible_specs(allowed, frame.get('tool_mode', 'full'), frame.get('loaded_tools', [])) + delegation
         output_tokens = runner.provider.settings.chat_max_output_tokens
         context_budget = runner.provider.settings.chat_context_budget_tokens
-        if specs and frame["round"] == 1 and frame.get("tool_mode") == "full":
-            if estimate_tokens(frame["messages"], specs) + output_tokens > context_budget:
-                smaller = visible_specs(allowed, "progressive", frame.get("loaded_tools", [])) + delegation
-                if estimate_tokens(frame["messages"], smaller) + output_tokens <= context_budget:
-                    frame["tool_mode"] = "progressive"
-                    specs = smaller
-                    if main:
-                        runner.context_manifest["tool_mode"] = "progressive"
+        if (specs and frame["round"] == 1 and frame.get("tool_mode") == "full"
+                and estimate_tokens(frame["messages"], specs) + output_tokens > context_budget):
+            smaller = visible_specs(allowed, "progressive", frame.get("loaded_tools", [])) + delegation
+            if estimate_tokens(frame["messages"], smaller) + output_tokens <= context_budget:
+                frame["tool_mode"] = "progressive"
+                specs = smaller
+                if main:
+                    runner.context_manifest["tool_mode"] = "progressive"
         bounded = getattr(runner.provider, 'complete_bounded', None)
         if bounded:
             available = runner.provider.settings.chat_context_budget_tokens - estimate_tokens(frame['messages'], specs)
@@ -485,10 +514,11 @@ class AgentRuntime:
             runner.stream(visible_stream_text(raw_text))
 
         previous_delta = getattr(runner.provider, "on_text_delta", None)
+        stream_answer = main and (not runner.review_enabled or runner.provider.settings.chat_optimistic_stream)
         # 同批工具的返回值尚未发给模型，不能算作模型已读取的本轮依据。
         frame['observed_fact_count'] = len(runner.facts)
         if runner.stream:
-            runner.provider.on_text_delta = delta if main and not runner.review_enabled else None
+            runner.provider.on_text_delta = delta if stream_answer else None
             if main:
                 runner.stream("")
         try:
@@ -533,7 +563,7 @@ class AgentRuntime:
             frame.update(done=True, answer=answer or "暂未形成回答，请补充关键条件。")
             if main and runner.generate_title:
                 runner.thread_title = title
-            if main and runner.stream and not runner.review_enabled:
+            if runner.stream and stream_answer and (not runner.review_enabled or answer != visible_stream_text(raw_text)):
                 runner.stream(answer)
         else:
             if answer:
@@ -543,13 +573,24 @@ class AgentRuntime:
         return self.save(state)
 
     def tool(self, state):
-        """经 Harness 放行后执行单个工具或委派，拦截也补齐响应，副作用仍按稳定编号幂等。"""
+        """只合并连续只读工具的检查点，写入、加载和委派仍单独提交。"""
         state = self.restore(state)
-        runner, frame = self.runner, state["frames"][-1]
+        frame = state["frames"][-1]
+        while True:
+            read_only = frame["pending"][0]["function"]["name"] in READ_ONLY_TOOLS
+            blocked = self.execute_tool(state, frame)
+            if (not read_only or blocked or frame.get("harness_stop") or not frame["pending"]
+                    or frame["pending"][0]["function"]["name"] not in READ_ONLY_TOOLS):
+                return self.save(state)
+
+    def execute_tool(self, state, frame):
+        """校验并执行一个原生工具请求，按顺序回填结果，返回是否触发 Harness 拦截。"""
+        runner = self.runner
         call = frame["pending"][0]
         name = call["function"]["name"]
         key = hashlib.sha256((frame["request_key"] + call["id"]).encode()).hexdigest()[:32]
         args = {}
+        blocked = False
         try:
             args = json.loads(call["function"]["arguments"])
             if name == "delegate" and frame["agent"] == "coordinator":
@@ -571,7 +612,7 @@ class AgentRuntime:
                                      'kind': 'tool_loading', 'loaded_tools': loaded})
                 self.append_result(frame, call, {'loaded_tools': loaded,
                     'notice': '当前集合已替换，完整参数在下一次请求提供；加载未读取或写入业务。system_action可直接执行正式业务操作，无需界面确认。'})
-                return self.save(state)
+                return False
             if name == "delegate" and frame["agent"] == "coordinator":
                 spec = SPECIALISTS[request.agent]
                 if not set(request.context.fact_refs) <= set(frame.get("handoff_fact_refs", [])):
@@ -613,7 +654,7 @@ class AgentRuntime:
                                             if request.operation == "training_program" else ["prepare_training_nutrition_move"] if request.operation == "training_nutrition_move" else [],
                                         "rounds": min((6 if request.operation == "training_program" else self.harness.child_rounds) + (frame.get('tool_mode', 'full') == 'progressive'), runner.execution_limit - runner.calls - 1),
                                         "first_fact": len(runner.facts)})
-                return self.save(state)
+                return False
             runner.tool_count += 1
             runner.step(frame["agent"], name, CATALOG[name][1].split("；", 1)[0])
             started = time.monotonic()
@@ -675,9 +716,10 @@ class AgentRuntime:
                 result["query_review"] = error.report
                 runner.trace[-1]["query_review"] = error.report
             if isinstance(error, HarnessBlocked):
+                blocked = True
                 runner.step(frame["agent"], "blocked", "执行保护：" + detail)
         self.append_result(frame, call, result)
-        return self.save(state)
+        return blocked
 
     @staticmethod
     def evidence(facts, *, for_review=False):
@@ -803,6 +845,21 @@ class AgentRuntime:
         frame["messages"].append({"role": "tool", "tool_call_id": call["id"], "content": encoded})
         frame["pending"].pop(0)
 
+    def should_review(self, state):
+        """只有写入、候选、输出契约或已读取的身体限制触发分级复查。"""
+        runner = self.runner
+        if not runner.review_enabled:
+            return False
+        if runner.review_mode == "always":
+            return True
+        return bool(
+            state["current_state"].get("response_contract")
+            or any(card["type"] in REVIEW_CARDS for card in runner.tools.cards)
+            or any(fact["tool"] not in READ_ONLY_TOOLS or
+                   (fact["tool"] == "get_body_constraints" and fact["result"].get("constraints"))
+                   for fact in runner.facts)
+        )
+
     def finish(self, state):
         """子 Agent 回交可核对证据，主 Agent 回交最终答案；共享计数不会在委派时重置。"""
         state = self.restore(state)
@@ -818,9 +875,10 @@ class AgentRuntime:
             elif child.get('error'):
                 runner.quality.update(status='blocked', issues=[{'claim': '本轮处理', 'reason': child['error'], 'evidence_id': None}])
             else:
-                runner.quality["status"] = "pending" if runner.review_enabled else "not_required"
+                review_required = self.should_review(state)
+                runner.quality["status"] = "pending" if review_required else "not_required"
                 issue = contract_issue(state['answer'], state['current_state'].get('response_contract'))
-                if issue and not runner.review_enabled:
+                if issue and not review_required:
                     runner.quality.update(status='blocked', issues=[issue])
                     state['answer'] = '本次回答未满足约定的JSON格式。业务写入状态以实际执行回执为准，回答格式失败不会回滚已完成操作。'
                     runner.trace.append({'agent': 'coordinator', 'tool': 'response_contract', 'success': False})

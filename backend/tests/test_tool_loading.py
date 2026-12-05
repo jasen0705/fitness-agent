@@ -7,6 +7,7 @@ from test_agents import ScriptedProvider, call, run
 from test_agents import app as conversation_app
 
 from fitness_agent.agent_harness import AgentHarness
+from fitness_agent.agent_runtime import DEFAULT_PRELOADED_TOOLS
 from fitness_agent.agent_tools import AgentTools
 from fitness_agent.config import Settings
 from fitness_agent.context_management import estimate_tokens, project_turn
@@ -82,11 +83,11 @@ def test_real_food_query_and_pending_candidate_use_loaded_schemas_only(app):
     model = provider([call('load_tools', {'names': ['search_foods', 'propose_personal_record']}),
         call('search_foods', {'query': '168930'}), call('propose_personal_record', {'record': record, 'source_quote': '今天午餐吃了米饭150克'}), ANSWER])
     card, _, _ = run(app.state.db, model, request)
-    assert names(model.seen[0][1]) == {'load_tools', 'delegate'}
+    assert names(model.seen[0][1]) == {'load_tools', 'delegate', *DEFAULT_PRELOADED_TOOLS}
     assert names(model.seen[1][1]) == {'load_tools', 'delegate', 'search_foods', 'propose_personal_record'}
     assert len(card['cards']) == 1 and card['cards'][0]['personal_record']['status'] == 'pending'
     assert card['context_manifest']['tool_mode'] == 'progressive'
-    assert card['context_manifest']['model_inputs'][0]['tool_names'] == ['load_tools', 'delegate']
+    assert set(card['context_manifest']['model_inputs'][0]['tool_names']) == names(model.seen[0][1])
     with app.state.db.connect() as conn:
         assert conn.execute('SELECT count(*) FROM personal_records').fetchone()[0] == 0
 
@@ -102,22 +103,22 @@ def test_unloaded_tool_is_blocked_before_domain_execution_and_can_be_loaded(app,
         return original(self, name, args, key)
 
     monkeypatch.setattr(AgentTools, 'invoke', spy)
-    model = provider([call('search_foods', {'query': '168930'}), call('load_tools', {'names': ['search_foods']}),
-        call('search_foods', {'query': '168930'}), ANSWER])
+    model = provider([call('get_profile', {'fields': ['goal']}), call('load_tools', {'names': ['get_profile']}),
+        call('get_profile', {'fields': ['goal']}), ANSWER])
     card, _, _ = run(app.state.db, model)
-    assert invoked == ['search_foods']
+    assert invoked == ['get_profile']
     assert any(not event['success'] and '未在当前模型请求' in event.get('error', '') for event in card['trace'])
 
 
 def test_same_batch_does_not_use_schema_loaded_after_the_model_request(app):
     """模型输出时未见参数，同批加载不能追认该业务调用；下一轮才可调用。"""
-    batch = call('load_tools', {'names': ['search_foods']}, 'load')
-    batch['tool_calls'] += call('search_foods', {'query': '168930'}, 'premature')['tool_calls']
-    model = provider([batch, call('search_foods', {'query': '168930'}, 'actual'), ANSWER])
+    batch = call('load_tools', {'names': ['get_profile']}, 'load')
+    batch['tool_calls'] += call('get_profile', {'fields': ['goal']}, 'premature')['tool_calls']
+    model = provider([batch, call('get_profile', {'fields': ['goal']}, 'actual'), ANSWER])
     card, _, _ = run(app.state.db, model)
     failures = [entry for entry in card['trace'] if not entry['success']]
-    assert len(failures) == 1 and failures[0]['tool'] == 'search_foods'
-    assert len([entry for entry in card['trace'] if entry['tool'] == 'search_foods' and entry['success']]) == 1
+    assert len(failures) == 1 and failures[0]['tool'] == 'get_profile'
+    assert len([entry for entry in card['trace'] if entry['tool'] == 'get_profile' and entry['success']]) == 1
 
 
 def test_loading_replaces_current_set_and_does_not_count_as_read_fact(app):
@@ -233,11 +234,11 @@ def test_existing_full_checkpoint_keeps_full_mode_after_default_changes(app):
     assert 'load_tools' not in names(new.seen[0][1]) and 'search_foods' in names(new.seen[0][1])
 
 
-def test_default_api_route_uses_loading_without_business_write(app, monkeypatch):
-    """真实API后台路径也使用默认按需模式，不只直接调用运行器的测试入口。"""
+def test_default_api_route_preloads_high_frequency_tools_without_business_write(app, monkeypatch):
+    """高频工具从首轮直接执行，后台入口无需额外加载或写入业务。"""
     from fastapi.testclient import TestClient
 
-    model = provider([call('load_tools', {'names': ['search_foods']}), call('search_foods', {'query': '168930'}), ANSWER])
+    model = provider([call('search_foods', {'query': '168930'}), ANSWER])
     monkeypatch.setattr('fitness_agent.conversation.ChatProvider', lambda *_: model)
     monkeypatch.setattr(model, 'close', lambda: None, raising=False)
     with TestClient(app) as client:
@@ -247,4 +248,5 @@ def test_default_api_route_uses_loading_without_business_write(app, monkeypatch)
         detail = client.get('/api/chat')
         assert detail.status_code == 200, detail.text
         assert next(row for row in detail.json() if row['id'] == 'api-loaded-tools-default')['status'] == 'completed'
-    assert names(model.seen[0][1]) == {'load_tools', 'delegate'}
+    assert names(model.seen[0][1]) == {'load_tools', 'delegate', *DEFAULT_PRELOADED_TOOLS}
+    assert len(model.seen) == 2

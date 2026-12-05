@@ -320,7 +320,7 @@ def test_personal_plan_continuation_keeps_parameters_in_default_context_budget(a
         responses += [reads, proposal, {'role': 'assistant', 'content': '候选已准备，等待本人核对。'},
                       {'role': 'assistant', 'content': '个人训练候选待核对，尚未采用或开始。'}, review]
         provider = ScriptedProvider(responses)
-        provider.settings = provider.settings.model_copy(update={'chat_tool_mode': mode, 'chat_review_enabled': True})
+        provider.settings = provider.settings.model_copy(update={'chat_tool_mode': mode, 'chat_review_enabled': True, 'chat_review_mode': 'always'})
         agent = FitnessAgent(provider, db, body, lambda *args: None)
         card = agent.run()
         assert card['quality']['status'] == 'passed'

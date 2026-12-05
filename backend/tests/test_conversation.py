@@ -218,7 +218,9 @@ def test_chat_uses_model_schema_traces_and_idempotency(client, app, monkeypatch)
         names = {tool["function"]["name"] for tool in tools}
         assert not names & {"start_session", "confirm", "complete_session"}
         if len(calls) == 1:
-            assert names == {'load_tools', 'delegate'}
+            from fitness_agent.agent_runtime import DEFAULT_PRELOADED_TOOLS
+
+            assert names == {'load_tools', 'delegate', *DEFAULT_PRELOADED_TOOLS}
             name, arguments = 'load_tools', {'names': ['find_plans', 'prepare_training']}
         elif len(calls) == 2:
             assert names == {'load_tools', 'delegate', 'find_plans', 'prepare_training'}

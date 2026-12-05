@@ -294,7 +294,7 @@ export function Conversation({threadId,onHistoryChange,onSheet,onSession,onConfi
         <details className="message-process"><summary>{turn.status==='running'?'正在处理…':turn.status==='failed'?'处理已中断':'查看处理过程'}{turn.steps.length>0&&` · ${turn.steps.length} 步`}</summary><ProcessPanel turn={turn}/></details>
         {turn.status==='running'&&connections[turn.id]&&<p className="chat-stream-connection" role="status">{connections[turn.id]}</p>}<ErrorBox error={turn.error}/>
         {turn.status==='failed'&&turn.retryable&&<button className="button secondary" disabled={action.busy||confirmationBusy||running} onClick={()=>void resume(turn.id)}>继续处理</button>}
-        {turn.status!=='completed'&&turn.stream_text&&<div className="agent-reply chat-stream-answer" aria-busy={turn.status==='running'}><AnswerText text={turn.stream_text}/><span className="chat-stream-state" role="status">{turn.status==='running'?'正在回答…':'以上为中断前已生成内容'}</span></div>}
+        {turn.status!=='completed'&&turn.stream_text&&<div className="agent-reply chat-stream-answer" aria-busy={turn.status==='running'}><AnswerText text={turn.stream_text}/><span className="chat-stream-state" role="status">{turn.status==='running'?'正在生成，内容可能更新…':'以上为中断前已生成内容'}</span></div>}
         {turn.status!=='running'&&turn.card&&<ReplyCard card={turn.card} onSheet={onSheet} onSession={onSession} onConfirmed={afterConfirmation} confirmation={confirmation} onSay={value=>void send(value)}/>}
         {turn.sft_preview&&<SftReplyPreview turnId={turn.id}/>}
         <button className="text-button message-run" aria-pressed={inspected?.id===turn.id&&inspectorVisible} onClick={()=>{setSelectedRun(turn.id);setInspectorVisible(true);}}>查看本次运行</button>

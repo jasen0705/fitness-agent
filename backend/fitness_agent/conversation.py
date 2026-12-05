@@ -233,6 +233,8 @@ def public_turn(db, turn):
     from .engineering import public_attempts, public_card
 
     result = deepcopy({key: value for key, value in turn.items() if key in fields})
+    if turn.get("status") == "failed" and turn.get("stream_is_draft"):
+        result["stream_text"] = ""
     result.update(public_attempts(turn))
     result["retryable"] = (not turn.get("session_id") and turn.get("status") == "failed"
                            and turn.get("runtime_version") == RUNTIME_VERSION)
@@ -355,8 +357,8 @@ def register_conversation(app, db, settings):
             nonlocal last_flush
             current = time.monotonic()
             if not text or current - last_flush >= 0.08:
-                db.update("chat_turns", body.request_id, stream_text=text)
-                last_flush = current
+                db.update("chat_turns", body.request_id, stream_text=text, stream_is_draft=runner.review_enabled)
+                last_flush = current if text else 0.0
         provider, runner, recorded = None, None, None
         try:
             if body.attachment_id:

@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     chat_max_calls: int = Field(default=12, ge=3, le=20)
     chat_context_budget_tokens: int = Field(default=64000, ge=16384, le=262144)
     chat_review_enabled: bool = True
+    chat_review_mode: Literal['always', 'high_risk', 'off'] = 'high_risk'
+    chat_optimistic_stream: bool = True
+    chat_review_model: str | None = None
+    chat_review_input_per_million: float | None = Field(default=None, ge=0)
+    chat_review_output_per_million: float | None = Field(default=None, ge=0)
     sft_reply_preview_enabled: bool = False
     chat_coach_backend: Literal['standard', 'gymcoach'] = 'standard'
     chat_tool_mode: Literal['full', 'progressive'] = 'progressive'

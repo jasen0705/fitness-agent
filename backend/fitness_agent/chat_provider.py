@@ -87,7 +87,8 @@ class ChatProvider:
         if self.owned:
             self.client.close()
 
-    def complete(self, messages, tools, request_key, max_tokens=None, response_format=None, thinking=None):
+    def complete(self, messages, tools, request_key, max_tokens=None, response_format=None, thinking=None,
+                 model_override: str | None = None):
         """按完整上下文生成缓存键；思考和最终文本共用输出额度，旧模型历史补空兼容字段。"""
         self.validate_tool_history(messages)
         max_tokens = self.settings.chat_max_output_tokens if max_tokens is None else max_tokens
@@ -98,7 +99,7 @@ class ChatProvider:
         if deepseek and thinking:
             messages = [{**message, "reasoning_content": message.get("reasoning_content") or ""}
                         if message["role"] == "assistant" else message for message in messages]
-        payload = {"model": self.model, "messages": messages, "max_tokens": max_tokens}
+        payload = {"model": model_override or self.model, "messages": messages, "max_tokens": max_tokens}
         if response_format is not None:
             payload["response_format"] = response_format
         if deepseek:
@@ -110,11 +111,18 @@ class ChatProvider:
         if tools:
             payload.update(tools=tools, tool_choice="auto")
         digest = hashlib.sha256(json.dumps([self.base, request_key, payload], ensure_ascii=False).encode()).hexdigest()
-        return self._request(payload, cache_key="chat-tools-v1:" + digest)
+        input_rate, output_rate = self.input_rate, self.output_rate
+        if model_override and model_override == self.settings.chat_review_model:
+            if self.settings.chat_review_input_per_million is not None:
+                input_rate = self.settings.chat_review_input_per_million
+            if self.settings.chat_review_output_per_million is not None:
+                output_rate = self.settings.chat_review_output_per_million
+        return self._request(payload, cache_key="chat-tools-v1:" + digest, rates=(input_rate, output_rate))
 
     def complete_review(self, messages, request_key):
         """复查只生成受校验的 JSON 结论，避免思考耗尽额度；主 Agent 的设置不改变。"""
-        return self.complete(messages, [], request_key, response_format={"type": "json_object"}, thinking=False)
+        return self.complete(messages, [], request_key, response_format={"type": "json_object"}, thinking=False,
+                             model_override=self.settings.chat_review_model)
 
     def complete_bounded(self, messages, tools, request_key, max_tokens):
         """上下文余量较小时仅缩小本次输出上限，不改用户配置、输入或其他调用。"""
@@ -123,7 +131,7 @@ class ChatProvider:
     def complete_review_bounded(self, messages, request_key, max_tokens):
         """复查缩小本次输出预留，仍使用无工具、关闭思考的严格JSON协议。"""
         return self.complete(messages, [], request_key, max_tokens=min(self.settings.chat_max_output_tokens, max_tokens),
-            response_format={"type":"json_object"}, thinking=False)
+            response_format={"type":"json_object"}, thinking=False, model_override=self.settings.chat_review_model)
 
     @staticmethod
     def validate_tool_history(messages):
@@ -172,9 +180,10 @@ class ChatProvider:
             raise ProviderError("全片整理结构校验失败（" + "、".join(paths[:5]) + "）；已保留完整回答，可重试") from error
 
     @serialize_cached_call
-    def _request(self, payload, cache_key):
+    def _request(self, payload, cache_key, rates):
         """复用完整回答缓存；真实流仅发送正文，失败单次结算且不缓存半截回答。"""
-        if not self.key or self.input_rate is None or self.output_rate is None:
+        input_rate, output_rate = rates
+        if not self.key or input_rate is None or output_rate is None:
             raise ConfigurationError("请在 .env 填写 " + "、".join(self.settings.chat_missing_config)
                                      + "；独立服务需要自己的密钥及价格")
         cached = self.db.cache_get(cache_key)
@@ -185,12 +194,12 @@ class ChatProvider:
         if self.db.cache_get("chat-truncated:" + cache_key):
             raise OutputLimitError("对话回复达到长度上限，请拆分问题后重试")
         input_bound = len(json.dumps(payload, ensure_ascii=False).encode())
-        estimate = (input_bound * self.input_rate + payload["max_tokens"] * self.output_rate) / 1_000_000
+        estimate = (input_bound * input_rate + payload["max_tokens"] * output_rate) / 1_000_000
         billing_key = cache_key + ":" + uuid.uuid4().hex
         if self.db.reserve_cost(billing_key, estimate) is False:
             raise ProviderError("对话请求费用已经预留，已阻止重复付费调用")
         tokens = {}
-        usage = {"kind": "conversation", "model": self.model, "estimated": True}
+        usage = {"kind": "conversation", "model": payload["model"], "estimated": True}
         try:
             if self.on_text_delta:
                 choice = self._stream(payload, tokens)
@@ -217,7 +226,7 @@ class ChatProvider:
             prompt, completion = tokens.get("prompt_tokens"), tokens.get("completion_tokens")
             if all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in (prompt, completion)):
                 try:
-                    cost = (prompt * self.input_rate + completion * self.output_rate) / 1_000_000
+                    cost = (prompt * input_rate + completion * output_rate) / 1_000_000
                 except OverflowError:
                     cost = math.inf
                 if not math.isfinite(cost):

@@ -27,7 +27,7 @@ def locator(card):
 def provider_for_api(monkeypatch, responses, *, review=False):
     """正式对话后台运行真实图，外部模型响应脚本化，关闭不会接触真实连接。"""
     model = ScriptedProvider(responses)
-    model.settings = model.settings.model_copy(update={"chat_review_enabled": review})
+    model.settings = model.settings.model_copy(update={"chat_review_enabled": review, "chat_review_mode": "always"})
     model.close = lambda: None
     monkeypatch.setattr("fitness_agent.conversation.ChatProvider", lambda *args: model)
     return model

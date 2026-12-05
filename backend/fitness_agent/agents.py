@@ -89,7 +89,9 @@ class FitnessAgent:
         self.calls, self.tool_count, self.delegate_count = 0, 0, 0
         self.max_calls = provider.settings.chat_max_calls
         self.coach_backend = provider.settings.chat_coach_backend
-        self.review_enabled = provider.settings.chat_review_enabled and self.coach_backend != 'gymcoach'
+        self.review_mode = (provider.settings.chat_review_mode
+                            if provider.settings.chat_review_enabled and self.coach_backend != 'gymcoach' else 'off')
+        self.review_enabled = self.review_mode != 'off'
         self.execution_limit = max(1, self.max_calls - 3) if self.review_enabled else self.max_calls
         self.quality = {"status": "not_required", "issues": [], "review_calls": 0, "revision_count": 0}
         self.trace = []
@@ -287,12 +289,14 @@ class FitnessAgent:
         system = {"role": "system", "content": guidance + '\n' + feedback +
                     "\n你是主 Agent，负责理解完整需求、选择必要协作和整合答案。工具不需要固定调用顺序。\n本次上下文：" + json.dumps(context)
                     + (TITLE_PROMPT if self.generate_title else "")}
-        from .agent_harness import AgentHarness
+        from .agent_runtime import AgentRuntime, initial_coordinator_tools
         from .tool_loading import visible_specs
 
         current = {"role": "user", "content": self.body.text}
-        coordinator_tools = visible_specs(AgentHarness.allowed_tools("coordinator"), self.provider.settings.chat_tool_mode,
-            (decision or {}).get('preloaded_tools', [])) + [delegation_spec(DELEGATE_SPEC, [], context)]
+        mode = self.provider.settings.chat_tool_mode
+        allowed, loaded = initial_coordinator_tools(mode, decision)
+        coordinator_tools = visible_specs(allowed, mode, loaded) + [
+            delegation_spec(DELEGATE_SPEC, self.facts, self.current_state)]
         fixed = estimate_tokens([system, *observations, current], coordinator_tools)
         available = max(0, self.provider.settings.chat_context_budget_tokens - self.provider.settings.chat_max_output_tokens - fixed)
         growth_reserve = min(8192, available)
@@ -306,8 +310,6 @@ class FitnessAgent:
                                      tool_mode=self.provider.settings.chat_tool_mode,
                                      coach_backend=self.coach_backend)
         self.step("coordinator", "理解问题", "结合当前问题、此前对话及真实工具结果")
-        from .agent_runtime import AgentRuntime
-
         answer = AgentRuntime(self).invoke(messages)
         from .chat_meals import numbered_meal_table
 

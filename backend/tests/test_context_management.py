@@ -170,6 +170,7 @@ def test_tool_schema_overflow_finalizes_with_existing_quotes_inside_budget(tmp_p
 
     provider = ScriptedProvider([search, close, {"role": "assistant", "content": '{"status":"pass","issues":[]}'}])
     provider.settings.chat_review_enabled = True
+    provider.settings.chat_review_mode = "always"
     card, _, _ = run(db, provider, "查过去原因", request_id="context-finish-01")
     assert card["quality"]["status"] == "passed" and "2025" in card["text"]
     assert any(step["tool"] == "context_finalize" for step in card["trace"])
