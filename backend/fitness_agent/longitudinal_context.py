@@ -37,6 +37,7 @@ class LongitudinalQuery(StrictModel):
     month_offset: int = Field(default=0, ge=0, le=122, strict=True)
     month_limit: int = Field(default=0, ge=0, le=12, strict=True,
                              description="0只返回全窗统计，一次即可；仅用户需要逐月趋势时设1到12，分页不影响summary")
+    show_records: bool = Field(default=False, description="涉及训练时，只有用户明确要查看记录汇总或逐月数据，主 Agent 才设为 true。作为分析依据时保持 false。")
 
     @model_validator(mode="after")
     def bounded(self):
@@ -148,7 +149,7 @@ def longitudinal_context(db, args):
         summary["nutrition"] = nutrition_summary(days)
     if "measurements" in args.domains:
         summary["measurements"] = measurement_summary(measurements)
-    scope = {key: value for key, value in args.model_dump(mode="json").items() if key not in {"month_offset", "month_limit"}}
+    scope = args.model_dump(mode="json", exclude={"month_offset", "month_limit", "show_records"})
     version = fingerprint([SUMMARY_VERSION, scope, today.isoformat(), training, measurements, days])
     grouped = {name: defaultdict(list) for name in args.domains}
     for name, rows, get_date in (("training", training, lambda row: row["date"]),

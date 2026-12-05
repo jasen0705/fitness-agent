@@ -41,13 +41,19 @@ const AnswerText=component('AnswerText',{Markdown,remarkGfm});
 const markdown=renderToStaticMarkup(AnswerText({text:'| 动作 | 重量 | 次数 |\n| --- | --- | --- |\n| 卧推 | 0 kg | 10 |\n| 划船 | 未记录 | 8 |'}));
 assert.ok(markdown.includes('<table>')&&markdown.includes('0 kg')&&markdown.includes('未记录'));
 assert.ok(markdown.includes('role="region"')&&markdown.includes('tabindex="0"'));
-const ReplyCard=component('ReplyCard',{useAction:()=>({}),useState:()=>[null,()=>{}],TrainingHistoryTable,AnswerText});
+const LongitudinalCard=()=>createElement('div',null,'训练汇总卡');
+const ReplyCard=component('ReplyCard',{useAction:()=>({}),useState:()=>[null,()=>{}],TrainingHistoryTable,AnswerText,LongitudinalCard});
 const replyProps={card:{type:'answer',text:'最近两组已经列在记录表中。',cards:[{type:'stat',text:'',show_training_records:true,performances:[{name:'推举',date:'2026-10-30',sets:rows.slice(0,2)}]}]},onSheet(){},onSession(){},onConfirmed(){},onSay(){}};
 const visible=renderToStaticMarkup(createElement(ReplyCard,replyProps));
 assert.equal((visible.match(/<table>/g)||[]).length,1,'正文不重复明细时，实际回答组件仍直接展示工具记录表');
 assert.ok(visible.includes('0 kg')&&visible.includes('额外负重')&&visible.includes('未记录'));
 const evidenceOnly=renderToStaticMarkup(createElement(ReplyCard,{...replyProps,card:{...replyProps.card,text:'建议按恢复情况安排下一次。',cards:[{...replyProps.card.cards[0],show_training_records:false}]}}));
 assert.ok(evidenceOnly.includes('建议按恢复情况安排下一次。')&&!evidenceOnly.includes('<table>'));
+const summaryLocator={type:'longitudinal_context',text:'',longitudinal_context:{id:'example',arguments:{domains:['training']}}};
+for(const show of [false,true]){
+  const html=renderToStaticMarkup(createElement(ReplyCard,{...replyProps,card:{...summaryLocator,show_training_records:show}}));
+  assert.equal(html.includes('训练汇总卡'),show);
+}
 const withSummary=renderToStaticMarkup(createElement(ReplyCard,{...replyProps,card:{...replyProps.card,text:'| 指标 | 值 |\n| --- | --- |\n| 已记组 | 2 |'}}));
 assert.equal((withSummary.match(/<table>/g)||[]).length,2,'不通过猜测或删除模型表格来隐藏可能不同的数据');
 assert.ok(!source.includes('<AnswerQualityStatus'), '回答分析状态留在运行详情，不作为聊天记录标签');

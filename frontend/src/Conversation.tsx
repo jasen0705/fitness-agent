@@ -164,7 +164,9 @@ function ReplyCard({card,onSheet,onSession,onConfirmed,onSay,confirmation}:{card
     {card.type==='training_schedule'&&card.training_schedule&&<TrainingScheduleCard proposal={card.training_schedule} onChanged={onConfirmed} onSheet={onSheet} confirmation={confirmation}/>}
     {card.type==='training_program'&&card.training_program&&<TrainingProgramCard value={card.training_program} onChanged={onConfirmed} onSheet={onSheet} confirmation={confirmation}/>}
     {card.type==='personal_training'&&card.personal_training&&<PersonalTrainingCard value={card.personal_training} onChanged={onConfirmed} onSheet={onSheet} confirmation={confirmation}/>}
-    {card.type==='longitudinal_context'&&card.longitudinal_context&&<LongitudinalCard locator={card.longitudinal_context}/>}
+    {card.type==='longitudinal_context'&&card.longitudinal_context&&
+      (card.show_training_records===true||!card.longitudinal_context.arguments.domains.includes('training'))&&
+      <LongitudinalCard locator={card.longitudinal_context}/>}
     {card.retrieval&&<RetrievalEvidence result={card.retrieval} onRead={onSay}/>}
     {card.next_training&&<NextTrainingSummary report={card.next_training} onOpen={()=>onSheet(card.next_training!.sheet_id)}/>}
     {card.replacement&&<ReplacementCard value={card.replacement} onConfirmed={onConfirmed} confirmation={confirmation}/>}

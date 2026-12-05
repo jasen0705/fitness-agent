@@ -380,11 +380,7 @@ class AgentTools:
                 self.add_card('personal-training:'+result['id'],{'type':'personal_training','text':'','personal_training':result})
             return result
         if name == "get_longitudinal_context":
-            result = longitudinal_context(db, args)
-            self.add_card("longitudinal:"+result["context_version"], {
-                "type": "longitudinal_context", "text": "", "longitudinal_context": {
-                    "id": result["context_version"], "arguments": result["scope"]}})
-            return result
+            return longitudinal_context(db, args)
         if name == "search_foods":
             foods = personal_food_candidates(db, args.query, args.limit)
             if foods:

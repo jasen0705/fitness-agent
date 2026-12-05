@@ -191,19 +191,23 @@ def test_api_correction_revocation_deletion_and_review_changes_invalidate(client
     assert summary(db)["summary"]["nutrition"]["protein"]["known_grams"] is None
 
 
-def test_progressive_agent_uses_summary_manifest_and_private_history_projection(app):
+@pytest.mark.parametrize('query, show_records', [
+    ('结合一年记录评估训练节奏', False), ('列出2025年以来每月的训练数据', True),
+])
+def test_progressive_agent_uses_summary_manifest_and_private_history_projection(app, query, show_records):
     """默认按需模式真正执行新工具，摘要只进入本轮，不从旧对话重放。"""
     db = app.state.db
     training(db)
     model = ScriptedProvider([call("load_tools", {"names": ["get_longitudinal_context"]}),
-        call("get_longitudinal_context", {**WINDOW, "domains": ["training"]}), ANSWER])
+        call("get_longitudinal_context", {**WINDOW, "domains": ["training"], "show_records": show_records}), ANSWER])
     model.settings = model.settings.model_copy(update={"chat_tool_mode": "progressive"})
-    card, _, stored = run(db, model, "请复盘2025年以来训练的月度趋势")
+    card, _, stored = run(db, model, query)
     assert card["context_manifest"]["longitudinal_sources"][0]["sources"]["training"]["records"] == 1
-    assert len(card["cards"]) == 1 and len(db.list("external_sets")) == 1
-    locator = card["cards"][0]["longitudinal_context"]
-    assert set(locator) == {"id", "arguments"} and "summary" not in locator
-    assert locator["arguments"]["domains"] == ["training"]
+    assert len(card["cards"]) == int(show_records) and len(db.list("external_sets")) == 1
+    if show_records:
+        locator = card["cards"][0]["longitudinal_context"]
+        assert set(locator) == {"id", "arguments"} and "summary" not in locator
+        assert locator["arguments"]["domains"] == ["training"]
     projected = project_turn({"id": "old-summary", "model_messages": stored[-1]})
     assert projected["private_projection"] and "volume_kg_reps" not in json.dumps(projected["messages"])
 

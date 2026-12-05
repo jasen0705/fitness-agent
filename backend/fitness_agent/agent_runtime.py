@@ -691,6 +691,12 @@ class AgentRuntime:
 
                 state['current_state']['_business_write_checkpoint'] = {'version': business_version(runner.db), 'fact_count': len(runner.facts)}
             if name == "get_longitudinal_context":
+                includes_training = 'training' in result['scope']['domains']
+                show_records = frame['agent'] == 'coordinator' and args.get('show_records') is True
+                if not includes_training or show_records:
+                    runner.tools.add_card('longitudinal:' + result['context_version'], {
+                        'type': 'longitudinal_context', 'text': '', 'show_training_records': show_records,
+                        'longitudinal_context': {'id': result['context_version'], 'arguments': result['scope']}})
                 runner.context_manifest.setdefault("longitudinal_sources", []).append({
                     "context_version": result["context_version"], "scope": result["scope"],
                     "effective_range": result["effective_range"], "sources": {

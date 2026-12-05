@@ -7,9 +7,7 @@ from test_longitudinal_context import ANSWER, WINDOW, personal, training
 from test_longitudinal_context import app as longitudinal_app
 from test_longitudinal_context import client as longitudinal_client
 
-from fitness_agent.agent_tools import AgentTools
 from fitness_agent.context_management import project_turn
-from fitness_agent.conversation import Message
 from fitness_agent.providers import ProviderError
 
 app = longitudinal_app
@@ -42,12 +40,15 @@ def test_repeated_months_generate_one_locator_and_no_saved_numeric_result(app):
     """年度/月页共享同版本时只生成一张卡，不额外存储营养或测量副本。"""
     db = app.state.db
     training(db)
-    tools = AgentTools(db, Message(text="复盘历史", request_id="locator-only"), [])
-    first = tools.invoke("get_longitudinal_context", {**WINDOW, "domains": ["training"], "month_limit": 12}, "page-1")
-    second = tools.invoke("get_longitudinal_context", {**WINDOW, "domains": ["training"], "month_limit": 12, "month_offset": 12}, "page-2")
-    assert first["context_version"] == second["context_version"]
-    value = locator({"cards": tools.cards})
-    assert value["id"] == first["context_version"] and value["arguments"] == first["scope"]
+    query = {**WINDOW, "domains": ["training"], "month_limit": 12, "show_records": True}
+    provider = ScriptedProvider([call("get_longitudinal_context", query, "page-1"),
+        call("get_longitudinal_context", {**query, "month_offset": 12}, "page-2"), ANSWER])
+    card, _, _ = run(db, provider, text="列出每月训练记录汇总")
+    first, second = card['context_manifest']['longitudinal_sources']
+    assert first['context_version'] == second['context_version']
+    value = locator(card)
+    assert value['id'] == first['context_version'] and value['arguments'] == first['scope']
+    assert 'show_records' not in value['arguments'] and card['cards'][0]['show_training_records'] is True
     assert "summary" not in json.dumps(value) and not db.list("memories")
 
 
@@ -57,7 +58,7 @@ def test_api_keeps_readonly_card_after_generation_or_review_failure(client, app,
     db = app.state.db
     training(db)
     before = db.list("external_sets")
-    responses = [call("get_longitudinal_context", {**WINDOW, "domains": ["training"]})]
+    responses = [call("get_longitudinal_context", {**WINDOW, "domains": ["training"], "show_records": True})]
     verdict = {"role": "assistant", "content": json.dumps({"status": "block", "issues": [{"claim": "合成口径检查", "reason": "故意保留阻断状态", "evidence_id": None}]})}
     responses += [ANSWER, verdict if failure == "block" else fail] if failure != "generation" else [fail]
     provider_for_api(monkeypatch, responses, review=failure != "generation")
@@ -105,7 +106,7 @@ def test_checkpoint_resume_preserves_one_card_without_requerying(app):
     """普通网络中断后已有卡恢复，模型续答不产生重复卡或业务写入。"""
     db = app.state.db
     training(db)
-    first = ScriptedProvider([call("get_longitudinal_context", {**WINDOW, "domains": ["training"]}), fail])
+    first = ScriptedProvider([call("get_longitudinal_context", {**WINDOW, "domains": ["training"], "show_records": True}), fail])
     with pytest.raises(ProviderError):
         run(db, first, request_id="locator-checkpoint")
     resumed, _, _ = run(db, ScriptedProvider([ANSWER]), request_id="locator-checkpoint")
