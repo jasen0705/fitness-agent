@@ -36,15 +36,23 @@ function ProcessSteps({steps}:{steps:ChatTurn['steps']}) {
 }
 
 function ProcessPanel({turn}:{turn:ChatTurn}) {
-  // 收起时保留三行真实过程并跟随最新步骤；向上阅读时保留用户位置，展开可查看完整记录。
-  const [expanded,setExpanded]=useState(false),preview=useRef<HTMLDivElement>(null),follow=useRef(true);
-  const latest=turn.steps.at(-1),revision=`${turn.steps.length}:${latest?.text||''}:${turn.status}`;
-  useEffect(()=>{if(!expanded&&follow.current&&preview.current)preview.current.scrollTop=preview.current.scrollHeight;},[revision,expanded]);
-  const status=turn.status==='running'?'正在处理':turn.status==='failed'?'处理中断':'已完成';
-  return <section className={`chat-process ${expanded?'expanded':''}`} aria-label="处理过程"><header><span><i className={turn.status==='running'?'active':''}/><strong>处理过程</strong></span><small role="status">{status}{turn.steps.length>0&&` · ${turn.steps.length} 步`}</small></header>
-    <div ref={preview} className="chat-process-preview" hidden={expanded} tabIndex={turn.steps.length?0:-1} aria-label="最近三行处理过程，可滚动查看" onScroll={e=>{const box=e.currentTarget;follow.current=box.scrollHeight-box.scrollTop-box.clientHeight<6;}}>{turn.steps.length?<ProcessSteps steps={turn.steps}/>:<p className="chat-process-empty">{turn.status==='running'?'已收到问题，等待处理…':'暂无过程记录'}</p>}</div>
-    <details onToggle={e=>setExpanded(e.currentTarget.open)}><summary aria-expanded={expanded}><span>{expanded?'收起完整过程':'展开完整过程'}</span><ChevronDown size={14}/></summary>{turn.steps.length?<ProcessSteps steps={turn.steps}/>:<p className="chat-process-empty">暂无过程记录</p>}</details>
-  </section>;
+  // 由原生折叠控件保留用户的展开选择，流式快照只更新阶段和公开步骤。
+  const running=turn.status==='running';
+  const label=running?'正在思考…':turn.status==='failed'?'处理已中断':'查看处理过程';
+  const recentStep=running?turn.steps.at(-1)?.text:undefined;
+
+  return <details className="message-process" data-status={turn.status}>
+    <summary>
+      <span className="chat-process-dot" aria-hidden="true"/>
+      <span className="chat-process-title">{label}</span>
+      {recentStep&&<span className="chat-process-latest" aria-hidden="true">{recentStep}</span>}
+      {turn.steps.length>0&&<small className="chat-process-count">{turn.steps.length} 步</small>}
+      <ChevronDown className="chat-process-chevron" size={16} aria-hidden="true"/>
+    </summary>
+    <div className="chat-process-content">
+      {turn.steps.length>0?<ProcessSteps steps={turn.steps}/>:<p>{running?'等待处理步骤…':'暂无过程记录'}</p>}
+    </div>
+  </details>;
 }
 
 function AnswerText({text}:{text:string}) {
@@ -279,7 +287,7 @@ export function Conversation({threadId,onHistoryChange,onSheet,onSession,onConfi
   return <div className={`conversation conversation-workbench ${turns.length?'has-conversation':'is-empty'} ${inspected&&inspectorVisible?'has-inspector':''}`}>
     <div className="conversation-toolbar"><span>{turns.length?'当前对话':'新对话'}{turns.length>0&&<small>{turns.length} 条消息</small>}</span><button className="text-button trace-toggle" disabled={!inspected} aria-expanded={!!inspected&&inspectorVisible} onClick={()=>setInspectorVisible(!inspectorVisible)}><PanelRight size={15}/>运行详情</button></div>
     <div className="conversation-main"><ErrorBox error={history.error}/><div className="chat-messages" role="region" aria-label="对话消息" tabIndex={0}>
-      !turns.length&&<div className="chat-welcome"><span className="welcome-mark" aria-hidden="true">练</span><h2>今天，想怎样训练？</h2><p>从你的问题开始，让每次训练都有据可依。</p></div>
+      {!turns.length&&<div className="chat-welcome"><span className="welcome-mark" aria-hidden="true">练</span><h2>今天，想怎样训练？</h2><p>从你的问题开始，让每次训练都有据可依。</p></div>}
       {turns.map(turn=><article className="chat-turn" key={turn.id} ref={node=>{
         // 只在本人发送后定位新消息，流式刷新和历史读取不会抢走滚动位置。
         if(!node||sentTurn.current!==turn.id)return;sentTurn.current=null;node.scrollIntoView({block:'start',behavior:'auto'});
@@ -291,7 +299,7 @@ export function Conversation({threadId,onHistoryChange,onSheet,onSession,onConfi
           if(!attachments.some(value=>value.id===source.id))setAttachments(previous=>[...previous,source]);
         })}/>)}</div>}
         <p className="user-bubble">{turn.text}</p></div>
-        <details className="message-process"><summary>{turn.status==='running'?'正在处理…':turn.status==='failed'?'处理已中断':'查看处理过程'}{turn.steps.length>0&&` · ${turn.steps.length} 步`}</summary><ProcessPanel turn={turn}/></details>
+        <ProcessPanel turn={turn}/>
         {turn.status==='running'&&connections[turn.id]&&<p className="chat-stream-connection" role="status">{connections[turn.id]}</p>}<ErrorBox error={turn.error}/>
         {turn.status==='failed'&&turn.retryable&&<button className="button secondary" disabled={action.busy||confirmationBusy||running} onClick={()=>void resume(turn.id)}>继续处理</button>}
         {turn.status!=='completed'&&turn.stream_text&&<div className="agent-reply chat-stream-answer" aria-busy={turn.status==='running'}><AnswerText text={turn.stream_text}/><span className="chat-stream-state" role="status">{turn.status==='running'?'正在生成，内容可能更新…':'以上为中断前已生成内容'}</span></div>}

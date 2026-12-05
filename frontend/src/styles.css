@@ -43,18 +43,8 @@
 }
 @media(max-width:350px){.main-content:has(.focus-training){padding:0 16px}.focus-movement h1{font-size:27px}.focus-input-area{padding:0 12px;gap:20px}.training-stepper-control>input{font-size:43px}.focus-progress-track{margin-bottom:23px}}
 @media(max-width:760px) and (max-height:700px){.focus-mobile-header{min-height:54px;margin-bottom:8px}.focus-progress-track{margin-bottom:20px}.focus-input-area{margin:18px 0;gap:17px}.training-stepper-control>input{min-height:58px;font-size:43px}.focus-movement h1{font-size:28px}.focus-confirmation{padding-top:14px}}
-/* 公开处理摘要固定三行，真实增量正文复用回答样式；完整记录由原生 details 展开。 */
-.chat-process{max-width:680px;margin:14px 0 18px;padding:11px 14px 5px;border:1px solid #dfe5d6;border-radius:10px;background:#f1f4ec;color:#78846d}
-.chat-process>header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;font-size:12px}
-.chat-process>header>span{display:flex;align-items:center;gap:7px}.chat-process>header strong{font-weight:500;color:#54684a}.chat-process>header small{font-size:10px;white-space:nowrap}
-.chat-process>header i{width:5px;height:5px;border-radius:50%;background:#aab49c;flex:none}.chat-process>header i.active{background:#6f8e54;box-shadow:0 0 0 3px #e3ebd9}
-.chat-process-preview{font-size:12px;line-height:1.75;height:5.25em;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#becbb0 transparent;scroll-behavior:auto}
-.chat-process-steps{list-style:none;margin:0;padding:0;font-size:12px;line-height:1.75;overflow-wrap:anywhere}.chat-process-steps li{margin:0;line-height:inherit}.chat-process-steps strong{font-weight:500;color:#677b58;margin-right:6px}.chat-process-tool{color:#8b967e;font-size:10px;margin-right:7px}.chat-process-empty{margin:0;font-size:12px;line-height:1.75}
-.chat-process details>summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:30px;font-size:11px;cursor:pointer;color:#70835f;list-style:none;user-select:none}.chat-process details>summary::-webkit-details-marker{display:none}.chat-process details[open]>summary>svg{transform:rotate(180deg)}.chat-process details[open]>.chat-process-steps{padding:4px 0 10px}
-.chat-process-preview:focus-visible,.chat-process summary:focus-visible{outline:2px solid #8fa476;outline-offset:3px;border-radius:4px}
 .chat-stream-connection,.chat-stream-state{font-size:11px;color:#889579}.chat-stream-connection{margin:7px 0}.chat-stream-state{display:block;margin:8px 0 15px}.chat-stream-answer .agent-answer>p:first-child{margin-top:0}
-@media(max-width:760px){.chat-process{padding:10px 11px 4px;margin:12px 0 16px}.chat-process>header{gap:8px}.chat-process details>summary{min-height:34px}.chat-process-steps{word-break:normal}.chat-stream-connection{font-size:10px}}
-@media(prefers-reduced-motion:reduce){.chat-process *{scroll-behavior:auto;animation:none;transition:none}}
+@media(max-width:760px){.chat-stream-connection{font-size:10px}}
 :root{--sidebar-width:252px}
 .sidebar{width:var(--sidebar-width);padding:30px 19px 20px}.workspace{margin-left:var(--sidebar-width)}
 .sidebar .sidebar-caption{margin:18px 0 25px 5px}.sidebar-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:4px 2px 15px;margin:0 -2px}

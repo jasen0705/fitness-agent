@@ -131,7 +131,6 @@ input:focus, textarea:focus, select:focus { border-color: #929299; outline: none
 .sent-attachment.audio audio { max-width: min(300px,65vw); }
 @media(hover:none) { .sent-attachment-tools { opacity: 1; } }
 .chat-home .agent-reply { color: #34343c; font-size: 15px; line-height: 1.95; }
-.chat-home .message-process { padding: 0; margin: 10px 0; background: transparent; border: 0; color: #9999a2; font-size: 11px; }
 .chat-home .message-run { color: #92929c; font-size: 10px; }
 .chat-home .agent-card { border-color: var(--line); background: #fafafa; border-radius: 10px; }
 .chat-home .workbench-detail { grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; max-height: none; margin: 0; overflow-y: auto; border: 0; border-left: 1px solid var(--line); background: #fdfdfd; scrollbar-width: thin; }
