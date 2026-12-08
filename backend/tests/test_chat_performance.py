@@ -1,7 +1,6 @@
 """用真实对话图和隔离数据测试低延迟路径。"""
 
 import json
-from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -135,32 +134,6 @@ def test_read_only_prefix_saves_once_and_stops_at_write_boundary(app, monkeypatc
         "state", "memory-list", "candidate", "constraints",
     ]
     assert card["agent_usage"]["tool_calls"] == 4
-
-
-def test_first_sse_snapshot_is_persisted_without_waiting_for_the_flush_interval(client, app, monkeypatch):
-    """清空草稿后的首字立即可读，后续增量仍受落盘频率限制。"""
-    from fitness_agent import conversation
-
-    clock = iter([100, 100.01, 100.02, 100.03])
-    monkeypatch.setattr(conversation, "time", SimpleNamespace(monotonic=lambda: next(clock)))
-    request = {"text": "解释训练组数。", "request_id": "immediate-first-token"}
-    model = ScriptedProvider([])
-    model.settings.chat_review_enabled = True
-
-    def draft(messages, tools):
-        """在模型结束前检查供 SSE 读取的持久快照。"""
-        model.on_text_delta("首")
-        model.on_text_delta("字")
-        turn = app.state.db.get("chat_turns", request["request_id"])
-        assert turn["status"] == "running" and turn["stream_text"] == "首"
-        return {"role": "assistant", "content": "首字"}
-
-    model.responses = iter([draft])
-    model.close = lambda: None
-    monkeypatch.setattr(conversation, "ChatProvider", lambda *_: model)
-    assert client.post("/api/chat", json=request).status_code == 200
-    turn = app.state.db.get("chat_turns", request["request_id"])
-    assert turn["status"] == "completed" and turn["card"]["text"] == "首字"
 
 
 def test_reviewer_model_and_rates_are_scoped_to_review(app):

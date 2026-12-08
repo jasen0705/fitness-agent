@@ -1,13 +1,16 @@
 """公开流式快照验证：增量、标题边界、协作隔离与断线只读。"""
 import json
-import threading
-import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
+import pytest
+from test_agents import ScriptedProvider
 from test_conversation import app as conversation_app
 from test_conversation import client as conversation_client
 
 from fitness_agent.agents import FitnessAgent, visible_stream_text
-from fitness_agent.conversation import Message
+from fitness_agent.conversation import LiveTurn, Message
+from fitness_agent.providers import ProviderError
 
 app = conversation_app
 client = conversation_client
@@ -43,26 +46,53 @@ def test_agent_stream_hides_title_fragments_and_keeps_internal_reasoning(app):
     assert visible_stream_text("比较 a < b") == "比较 a < b"
 
 
-def test_stream_snapshots_reconnect_are_readonly_and_never_leak(client, app):
-    """SSE 展示持久化更新，恢复读取不调用模型或泄露内部消息，终态明确结束。"""
+def test_stream_snapshots_reconnect_are_readonly_and_never_leak(client, app, monkeypatch):
+    """实际后台生产者向两个订阅者推送，草稿可见时 SQLite 尚未收到本次正文。"""
     db = app.state.db
-    turn = {"id": "stream-live-turn", "text": "测试", "status": "running", "steps": [], "card": None,
-            "stream_text": "", "created_at": "2026-10-02", "model_messages": [{"reasoning_content": "private"}],
-            "reasoning_content": "also private"}
-    db.put("chat_turns", turn["id"], turn)
+    identity = 'stream-live-turn'
+    path = f'/api/chat/{identity}/stream'
+    started, connected, fragment_sent, reconnect_sent, finish = (Event() for _ in range(5))
+    source_events = LiveTurn.events
+    readers = []
 
-    def update():
-        """模拟后台收到服务商分片，再保存最终回答。"""
-        time.sleep(0.2)
-        db.update("chat_turns", turn["id"], stream_text="正在生成公开正文",
-                  steps=[{"agent": "coordinator", "tool": "model", "text": "整理回答"}])
-        time.sleep(0.2)
-        db.update("chat_turns", turn["id"], status="completed", stream_text="", card={"type": "answer", "text": "最终正文"})
+    async def observed_events(self, **kwargs):
+        """在响应实际刷新前分辨首次订阅和重连续读，避免使用固定睡眠。"""
+        readers.append(len(readers))
+        listener = readers[-1]
+        async for event in source_events(self, **kwargs):
+            connected.set()
+            if '正在生成公开正文' in event:
+                (fragment_sent if listener == 0 else reconnect_sent).set()
+            yield event
 
-    worker = threading.Thread(target=update)
-    worker.start()
-    response = client.get("/api/chat/stream-live-turn/stream")
-    worker.join()
+    monkeypatch.setattr(LiveTurn, 'events', observed_events)
+
+    def answer(messages, tools):
+        """模拟尚未产出终态的服务商，让测试同时读取实时内容和持久化行。"""
+        started.set()
+        assert connected.wait(5)
+        model.on_text_delta('正在生成公开正文')
+        assert finish.wait(5)
+        return {'role': 'assistant', 'content': '最终正文', 'reasoning_content': 'private reasoning'}
+
+    model = ScriptedProvider([answer])
+    model.close = lambda: None
+    monkeypatch.setattr(app.state, 'chat_provider_factory', lambda *_: model, raising=False)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        sent = pool.submit(client.post, '/api/chat', json={'text': '测试', 'request_id': identity})
+        try:
+            assert started.wait(5)
+            reader = pool.submit(client.get, path)
+            assert fragment_sent.wait(5)
+            assert db.get('chat_turns', identity)['stream_text'] == ''
+            assert client.get('/api/chat').json()[0]['stream_text'] == '正在生成公开正文'
+            reconnect = pool.submit(client.get, path)
+            assert reconnect_sent.wait(5)
+        finally:
+            finish.set()
+        assert sent.result().status_code == 200
+        response = reader.result()
+        assert '正在生成公开正文' in reconnect.result().text
     assert response.status_code == 200 and response.headers["content-type"].startswith("text/event-stream")
     frames = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
     assert frames[0]["status"] == "running" and frames[0]["stream_text"] == ""
@@ -70,8 +100,9 @@ def test_stream_snapshots_reconnect_are_readonly_and_never_leak(client, app):
     assert frames[-2]["status"] == "completed" and frames[-2]["card"]["text"] == "最终正文"
     assert response.text.endswith("event: done\ndata: {}\n\n")
     assert "private" not in response.text and "model_messages" not in response.text
-    replay = client.get("/api/chat/stream-live-turn/stream")
+    replay = client.get(path)
     assert "最终正文" in replay.text and "event: done" in replay.text
+    assert len(model.seen) == 1
     assert db.cost_history() == []
     assert client.get("/api/chat/missing-turn/stream").status_code == 404
     assert client.get("/api/chat/stream-live-turn/stream", headers={"X-Access-Token": "wrong"}).status_code == 401
@@ -108,10 +139,20 @@ def test_tool_round_stream_is_replaced_and_specialist_text_is_not_main_answer(ap
     assert ("coordinator", "result", "协作已完成") in steps
 
 
-def test_partial_text_remains_visible_after_interruption(client, app):
-    """失败回答保留已收正文与明确错误，恢复连接不会把部分输出当作完整答案。"""
-    app.state.db.put("chat_turns", "stream-failed-turn", {"id": "stream-failed-turn", "text": "测试", "status": "failed",
-                     "stream_text": "尚未完成的正文", "steps": [], "card": None, "error": "服务中断", "created_at": "2026-10-02"})
-    response = client.get("/api/chat/stream-failed-turn/stream")
+@pytest.mark.parametrize('draft', [False, True])
+def test_interruption_only_exposes_partial_text_without_review(client, app, monkeypatch, draft):
+    """中断在终态一次性保存已收正文，审核草稿不会通过历史或 SSE 重连公开。"""
+    def abort(messages, tools):
+        """失败发生在首次增量之后，正文还没有作为步骤更新落盘。"""
+        model.on_text_delta('尚未完成的正文')
+        raise ProviderError('服务中断')
+
+    model = ScriptedProvider([abort])
+    model.settings.chat_review_enabled = draft
+    model.close = lambda: None
+    monkeypatch.setattr(app.state, 'chat_provider_factory', lambda *_: model, raising=False)
+    assert client.post('/api/chat', json={'text': '测试', 'request_id': 'stream-failed-turn'}).status_code == 200
+    response = client.get('/api/chat/stream-failed-turn/stream')
     assert '"status": "failed"' in response.text
-    assert "尚未完成的正文" in response.text and "服务中断" in response.text and "event: done" in response.text
+    assert ('尚未完成的正文' in response.text) is not draft
+    assert 'event: done' in response.text

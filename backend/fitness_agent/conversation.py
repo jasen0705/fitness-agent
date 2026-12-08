@@ -2,14 +2,16 @@
 import asyncio
 import json
 import re
-import time
+from contextlib import suppress
 from copy import deepcopy
+from threading import Lock
 from typing import Literal
 
 import httpx
 from fastapi import BackgroundTasks, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import Field, model_validator
+from starlette.concurrency import run_in_threadpool
 
 from .agent_runtime import RUNTIME_VERSION
 from .agents import FitnessAgent
@@ -261,10 +263,89 @@ def sft_reply_context(card):
     )[:3000]
 
 
+class LiveTurn:
+    """同一进程共享最新公开快照；后台线程更新，SSE 读者各自接收通知。"""
+
+    def __init__(self, turn):
+        """保存可以直接发送的公开字段，不在内存保留内部模型消息。"""
+        self._lock = Lock()
+        self._readers = set()
+        self._status, self._base = '', ''
+        self._text, self._draft = turn.get('stream_text', ''), False
+        self._closed = False
+        self.publish(turn)
+
+    def _notify(self):
+        """持锁通知所有读者；仅事件循环线程操作 asyncio.Event。"""
+        for loop, changed in self._readers:
+            with suppress(RuntimeError):  # 进程关闭时，读者的事件循环可能已经退出。
+                loop.call_soon_threadsafe(changed.set)
+
+    def publish(self, turn):
+        """步骤、卡片或状态变化时编码一次固定字段，正文的逐字更新仅替换字符串。"""
+        base = json.dumps({key: value for key, value in turn.items() if key != 'stream_text'},
+                          ensure_ascii=False, allow_nan=False)[:-1]
+        status = turn['status']
+        with self._lock:
+            text = self._text if status == 'running' else turn.get('stream_text', '')
+            if (status, base, text) != (self._status, self._base, self._text):
+                self._status, self._base, self._text = status, base, text
+                self._notify()
+
+    def update_text(self, text, draft):
+        """同一轮内保留最新可见正文；重复快照无需再次唤醒浏览器。"""
+        with self._lock:
+            if (text, draft) != (self._text, self._draft):
+                self._text, self._draft = text, draft
+                self._notify()
+
+    def draft(self):
+        """读取供重连和步骤落盘使用的正文及草稿标志。"""
+        with self._lock:
+            return self._text, self._draft
+
+    def close(self):
+        """写终态失败时也结束订阅，让客户端重连读取数据库的真实状态。"""
+        with self._lock:
+            self._closed = True
+            self._notify()
+
+    async def events(self, *, replay_only=False):
+        """先发最新快照，等待推送或心跳；断开只移除当前读者。"""
+        changed = asyncio.Event()
+        reader = asyncio.get_running_loop(), changed
+        with self._lock:
+            self._readers.add(reader)
+        previous = None
+        try:
+            while True:
+                changed.clear()
+                with self._lock:
+                    snapshot = self._status, self._base, self._text
+                    closed = self._closed
+                status, base, text = snapshot
+                if snapshot != previous:
+                    previous = snapshot
+                    yield 'event: turn\ndata: ' + base + ', "stream_text": ' + json.dumps(text, ensure_ascii=False) + '}\n\n'
+                if status != 'running':
+                    yield 'event: done\ndata: {}\n\n'
+                    return
+                if replay_only or closed:
+                    return
+                try:
+                    await asyncio.wait_for(changed.wait(), timeout=15)
+                except TimeoutError:
+                    yield ': keep-alive\n\n'
+        finally:
+            with self._lock:
+                self._readers.discard(reader)
+
+
 def register_conversation(app, db, settings):
     """注册对话、待确认记录与确认按钮接口，后台模型与确认接口隔离。"""
     register_threads(app, db)
     register_attachments(app, db, settings)
+    active, active_lock = {}, Lock()
     # 重启不自动重新付费；新运行时由用户显式续接检查点，旧请求只能重新发送。
     for turn in db.list("chat_turns"):
         if turn.get("status") == "running":
@@ -274,6 +355,11 @@ def register_conversation(app, db, settings):
     def visible_turn(turn):
         """启用试用后，在有正文的完成轮次提供按需入口。"""
         result = public_turn(db, turn)
+        if result['status'] == 'running':
+            with active_lock:
+                live = active.get(result['id'])
+            if live:
+                result['stream_text'] = live.draft()[0]
         if settings.sft_reply_preview_enabled and result["status"] == "completed" and sft_reply_context(result.get("card")):
             result["sft_preview"] = True
         return result
@@ -309,57 +395,46 @@ def register_conversation(app, db, settings):
 
     @app.get("/api/chat/{turn_id}/stream")
     async def stream_turn(turn_id: str):
-        """订阅已存在回答的持久化快照，断线重连只读取进度，不重启或重新付费。"""
-        require(db, "chat_turns", turn_id)
-
-        async def events():
-            """变化时发送快照，终态结束连接；空闲心跳便于代理及时保留流。"""
-            previous, heartbeat = None, time.monotonic()
-            while True:
-                turn = visible_turn(require(db, "chat_turns", turn_id))
-                encoded = json.dumps(turn, ensure_ascii=False, allow_nan=False)
-                if encoded != previous:
-                    yield "event: turn\ndata: " + encoded + "\n\n"
-                    previous = encoded
-                if turn["status"] != "running":
-                    yield "event: done\ndata: {}\n\n"
-                    return
-                if time.monotonic() - heartbeat >= 15:
-                    yield ": keep-alive\n\n"
-                    heartbeat = time.monotonic()
-                # ponytail: 单用户复用 SQLite 快照轮询；多用户高并发时再引入事件总线。
-                await asyncio.sleep(0.1)
-
-        return StreamingResponse(events(), media_type="text/event-stream", headers={
+        """运行中订阅内存，重连到终态只读一次已保存快照。"""
+        with active_lock:
+            live = active.get(turn_id)
+        replay_only = False
+        if live is None:
+            turn = await run_in_threadpool(lambda: visible_turn(require(db, 'chat_turns', turn_id)))
+            with active_lock:
+                live = active.get(turn_id)
+            if live is None:
+                # 如果请求刚提交而后台通道尚未登记，发出当前快照后交由客户端重连。
+                live, replay_only = LiveTurn(turn), True
+        return StreamingResponse(live.events(replay_only=replay_only), media_type="text/event-stream", headers={
             "Cache-Control": "no-cache", "X-Accel-Buffering": "no",
         })
 
-    def respond(body):
+    def respond(body, live):
         """运行开放式协作并保存回答；短主题复用首次成功输出，不额外调用模型。"""
         def step(agent, tool, text):
             """记录实际发生的模型、委派或工具步骤，不显示内部思考。"""
             turn = db.get("chat_turns", body.request_id)
-            db.update("chat_turns", body.request_id, steps=[*turn["steps"], {"agent": agent, "tool": tool, "text": text}])
+            current, draft = live.draft()
+            turn = db.update('chat_turns', body.request_id, stream_text=current, stream_is_draft=draft,
+                             steps=[*turn['steps'], {'agent': agent, 'tool': tool, 'text': text}])
+            live.publish(visible_turn(turn))
         def persist(messages):
             """保存内部续接消息及公开卡片快照，硬中断后仍可找回已生成卡片。"""
             from .engineering import tool_result_summaries
 
             partial = {"type": "answer", "text": "处理中生成的卡片已保留，未自动采用或执行。",
                        "cards": deepcopy(runner.tools.cards)} if runner.tools.cards else deepcopy(recorded)
-            db.update("chat_turns", body.request_id, model_messages=deepcopy(messages), card=partial,
-                      run_trace=deepcopy(runner.trace), run_context=deepcopy(runner.context_manifest),
-                      run_usage={"model_calls": runner.calls, "tool_calls": runner.tool_count, "delegations": runner.delegate_count},
-                      run_tool_results=tool_result_summaries(runner.facts))
-        last_flush = 0.0
+            turn = db.update("chat_turns", body.request_id, model_messages=deepcopy(messages), card=partial,
+                             run_trace=deepcopy(runner.trace), run_context=deepcopy(runner.context_manifest),
+                             run_usage={"model_calls": runner.calls, "tool_calls": runner.tool_count, "delegations": runner.delegate_count},
+                             run_tool_results=tool_result_summaries(runner.facts))
+            live.publish(visible_turn(turn))
 
         def stream(text):
-            """最多每 80 毫秒保存一次可恢复正文，换轮次时立即清空，最终卡片保持权威。"""
-            nonlocal last_flush
-            current = time.monotonic()
-            if not text or current - last_flush >= 0.08:
-                db.update("chat_turns", body.request_id, stream_text=text, stream_is_draft=runner.review_enabled)
-                last_flush = current if text else 0.0
-        provider, runner, recorded = None, None, None
+            """服务商分片直接通知内存订阅者，数据库只在步骤、检查点及终态更新。"""
+            live.update_text(text, runner.review_enabled)
+        provider, runner, recorded, terminal = None, None, None, None
         try:
             if body.attachment_id:
                 observe_attachment(db, settings, body, step)
@@ -367,7 +442,7 @@ def register_conversation(app, db, settings):
             provider = factory(settings, db, body) if factory else ChatProvider(settings, db)
             runner = FitnessAgent(provider, db, body, step, persist, stream)
             card = runner.run()
-            db.update("chat_turns", body.request_id, status="completed", card=card, stream_text="")
+            terminal = db.update("chat_turns", body.request_id, status="completed", card=card, stream_text="")
             finish_title(db, body.thread_id, runner.thread_title)
         except Exception as error:  # noqa: BLE001 -- 不把远程异常或密钥暴露到界面
             receipt = db.get('chat_turns', body.request_id).get('attachment_record_result')
@@ -378,18 +453,37 @@ def register_conversation(app, db, settings):
                 runtime = {'run_trace': deepcopy(runner.trace), 'run_context': deepcopy(runner.context_manifest),
                            'run_usage': {'model_calls': runner.calls, 'tool_calls': runner.tool_count,
                                          'delegations': runner.delegate_count}} if runner else {}
-                db.update('chat_turns', body.request_id, status='completed', card=fallback, stream_text='',
-                          feedback_status='unavailable', **runtime)
+                terminal = db.update('chat_turns', body.request_id, status='completed', card=fallback, stream_text='',
+                                     feedback_status='unavailable', **runtime)
                 finish_title(db, body.thread_id, None)
                 return
             message = error.detail if isinstance(error, HTTPException) else str(error) if isinstance(error, (ValueError, RuntimeError)) else "对话服务失败，请检查配置后重试"
             partial = {"type": "answer", "text": "回答处理中断；下方卡片已保留，未自动采用或执行。", "cards": runner.tools.cards} if runner and runner.tools.cards else None
             runtime = {'run_trace': deepcopy(runner.trace), 'run_context': deepcopy(runner.context_manifest),
                        'run_usage': {"model_calls": runner.calls, "tool_calls": runner.tool_count, "delegations": runner.delegate_count}} if runner else {}
-            db.update("chat_turns", body.request_id, status="failed", error=message, card=partial, **runtime)
+            current, draft = live.draft()
+            terminal = db.update('chat_turns', body.request_id, status='failed', error=message, card=partial,
+                                 stream_text=current, stream_is_draft=draft, **runtime)
         finally:
-            if provider:
-                provider.close()
+            try:
+                if terminal is not None:
+                    live.publish(visible_turn(terminal))
+            finally:
+                live.close()
+                with active_lock:
+                    if active.get(body.request_id) is live:
+                        active.pop(body.request_id)
+                if provider:
+                    provider.close()
+
+    def start_response(tasks, body, turn):
+        """登记通道后再启动后台任务，发送、重试及订阅共用同一轮状态。"""
+        result = public_turn(db, turn)
+        live = LiveTurn(result)
+        with active_lock:
+            active[turn['id']] = live
+        tasks.add_task(respond, body, live)
+        return result
 
     @app.post("/api/chat")
     def send(body: Message, tasks: BackgroundTasks):
@@ -434,8 +528,7 @@ def register_conversation(app, db, settings):
                     thread["updated_at"] = turn["created_at"]
                     thread["turn_count"] = thread.get("turn_count", 0) + 1
                     db.write(conn, "chat_threads", thread["id"], thread)
-        tasks.add_task(respond, body)
-        return visible_turn(turn)
+        return start_response(tasks, body, turn)
 
     @app.post("/api/chat/{turn_id}/retry")
     def retry(turn_id: str, tasks: BackgroundTasks):
@@ -459,9 +552,9 @@ def register_conversation(app, db, settings):
             db.write(conn, "chat_turns", turn_id, turn)
         references = {'attachments': turn['attachment_refs']} if turn.get('attachment_refs') else {
             'attachment_id': turn.get('attachment_id'), 'attachment_quote_id': turn.get('attachment_quote_id')}
-        tasks.add_task(respond, Message(text=turn["text"], request_id=turn_id,
-                                       session_id=turn.get("session_id"), thread_id=turn.get("thread_id"), **references))
-        return visible_turn(turn)
+        body = Message(text=turn['text'], request_id=turn_id, session_id=turn.get('session_id'),
+                       thread_id=turn.get('thread_id'), **references)
+        return start_response(tasks, body, turn)
 
     @app.post("/api/sessions/{session_id}/proposals")
     def propose(session_id: str, body: SetProposal):
