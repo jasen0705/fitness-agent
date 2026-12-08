@@ -208,7 +208,8 @@ def evaluation_suites():
 
     definitions = [('smoke', '核心业务闭环', '证据追问、未知重量、确认边界、审核失败与长历史', OFFLINE_SCENARIOS),
         ('knowledge', '知识资料生命周期', '新增资料进入 Agent 检索，修订与撤回后旧内容失效', ('knowledge.lifecycle',)),
-        ('context', '长上下文机制', '较早约束保留、超长轮省略与主题隔离', ('context.long_history',)),
+        ('context', 'Context Management · 上下文管理', '检查实际模型输入的预算、历史取舍、主题隔离、隐私投影与旧事实刷新',
+         tuple(row.id for row in SCENARIOS if row.id.startswith('context.'))),
         ('full', '全部离线场景', '当前代码已登记的完整合成机制题集', tuple(row.id for row in SCENARIOS))]
     catalog = {row.id: row for row in SCENARIOS}
     return [{'id': identity, 'title': title, 'description': description, 'scenario_count': len(ids),
@@ -330,9 +331,10 @@ def register_engineering(app, db, settings):
             db.update('engineering_evaluations', identity, status='running')
             env = {key: value for key, value in os.environ.items() if not key.upper().startswith('FITNESS_')}
             env.update(PYTHONPATH=str(PROJECT_ROOT/'backend'), PYTHONIOENCODING='utf-8', PYTHONUTF8='1')
-            command = [sys.executable, str(PROJECT_ROOT/'scripts/evaluate_agent.py'), '--tool-mode', 'full', '--output', str(output)]
             job = require(db, 'engineering_evaluations', identity)
             suite = next(row for row in evaluation_suites() if row['id'] == job['suite_id'])
+            tool_mode = 'progressive' if suite['id'] == 'context' else 'full'
+            command = [sys.executable, str(PROJECT_ROOT/'scripts/evaluate_agent.py'), '--tool-mode', tool_mode, '--output', str(output)]
             for scenario in (row['id'] for row in suite['scenarios']):
                 command.extend(['--scenario', scenario])
             completed = subprocess.run(command, cwd=PROJECT_ROOT, env=env, capture_output=True, timeout=180, check=False)

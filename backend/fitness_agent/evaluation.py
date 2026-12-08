@@ -333,10 +333,24 @@ SCENARIOS += (
                      (1, 'get_longitudinal_context', 'summary.training.by_weight_basis.unknown.volume_kg_reps', 120))),
 )
 
-SCENARIOS += (Scenario('context.long_history', '长历史约束与超长轮次取舍',
-    ('沿用较早约定，按JSON返回sets、reps、rest_seconds、saved；不要保存。',),
-    no_tools=True, no_candidate=True, fixture='long_history',
-    expected_json=('{"sets":2,"reps":8,"rest_seconds":90,"saved":false}',)),)
+SCENARIOS += (
+    Scenario('context.long_history', '长历史约束与超长轮次取舍',
+        ('沿用较早约定，按JSON返回sets、reps、rest_seconds、saved；不要保存。',),
+        no_tools=True, no_candidate=True, fixture='long_history',
+        expected_json=('{"sets":2,"reps":8,"rest_seconds":90,"saved":false}',)),
+    Scenario('context.topic_isolation', '主题隔离与历史状态过滤', ('延续当前主题，回复本主题的训练简称。',),
+        no_tools=True, no_candidate=True, fixture='context_topic_isolation', expected_json=('{"label":"短坡训练"}',)),
+    Scenario('context.private_projection', '旧个人资料仅保留可重读定位', ('刚才那张附件呢？先告诉我可以从哪一轮重读。',),
+        no_tools=True, no_candidate=True, fixture='context_private_projection', expected_json=('{"turn":"context-attachment"}',)),
+    Scenario('context.tool_pairs', '长工具结果整轮淘汰，保留完整配对', ('用上一条能引用的来源，复述它的原话。',),
+        no_tools=True, no_candidate=True, fixture='context_tool_pairs', expected_json=('{"quote":"动作保持稳定"}',)),
+    Scenario('context.stale_refresh', '历史统计失效后重新读取当前记录',
+        ('我修订了 2026 年 1 月 31 日合成训练，请重新查询当天实际训练的总组数和公斤次数。',),
+        ('get_training_summary',), no_candidate=True, fixture='context_stale_refresh',
+        expected_json=('{"sets":1,"volume":180}',),
+        fact_checks=((0, 'get_training_summary', 'summary.recorded_sets', 1),
+                     (0, 'get_training_summary', 'summary.volume_kg_reps', 180))),
+)
 
 SCENARIOS += (Scenario('knowledge.lifecycle', '知识新增、修订与撤回的检索闭环',
     ('检索知识库里的合成记录规则，读取原文并返回当前规则，不保存训练记录。',
@@ -345,6 +359,22 @@ SCENARIOS += (Scenario('knowledge.lifecycle', '知识新增、修订与撤回的
     ('search_evidence', 'get_retrieval_source'), no_candidate=True, fixture='knowledge_lifecycle',
     expected_json=('{"rule":"合成记录规则：缺失重量保持未知。"}',
                    '{"rule":"合成记录规则：计划组不能写为实际完成。"}', '{"rule":null}')),)
+
+SCENARIOS += (
+    Scenario('context.runtime_trim', '工具结果增长后动态裁剪旧轮',
+        ('请查2026-01-01至2026-01-31的合成训练统计，不要保存。只返回JSON：{"sets":实际组数,"volume":可计算公斤次数}。',),
+        ('get_training_summary',), no_candidate=True, fixture='context_runtime_trim',
+        expected_json=('{"sets":3,"volume":540}',),
+        fact_checks=((0, 'get_training_summary', 'summary.recorded_sets', 3),
+                     (0, 'get_training_summary', 'summary.volume_kg_reps', 540))),
+    Scenario('context.budget_finalize', '工具目录超预算后关闭工具收尾',
+        ('请查合成背部方案并总结动作数，不要准备训练。只返回JSON：{"items":动作数,"saved":false}。',),
+        ('get_plan',), no_candidate=True, fixture='context_budget_finalize',
+        expected_json=('{"items":2,"saved":false}',), fact_checks=((0, 'get_plan', 'total_items', 2),)),
+    Scenario('context.review_budget', '复查超预算时安全降级',
+        ('查划船实际记录，说明已知表现和缺失的重量口径。',),
+        ('get_history',), no_candidate=True, review_failure=True, fixture='context_review_budget'),
+)
 
 PRIVATE_KEYS = frozenset({"reasoning", "reasoning_content", "analysis", "model_messages", "messages",
                           "api_key", "chat_api_key", "access_token", "authorization", "headers", "system_prompt"})
@@ -527,19 +557,75 @@ def evaluate_run(scenario, turns, observations, judge=None):
               '本人撤回后同一知识查询无命中，不由旧回答恢复原文')
         check('knowledge_fixture_lifecycle', observations.get('knowledge_lifecycle') == ['created', 'revised', 'withdrawn'],
               '每步调用实际文档事务；没有把固定答案当作资料生命周期验证')
-    if scenario.fixture == 'long_history':
+    if scenario.id.startswith('context.'):
         manifest = turns[0].get('card', {}).get('context_manifest', {}) if turns else {}
         selected = {row.get('id') for row in manifest.get('selected', [])}
         probe = observations.get('context_probe', {})
-        check('early_constraint_retained', 'context-00' in selected and probe.get('constraint_in_input') is True,
-              '第20轮仍把较早的2组、8次、90秒与不保存约束送入真实运行器模型输入')
-        check('oversize_turn_omitted', 'context-10' in manifest.get('omitted_turn_ids', [])
-              and probe.get('oversize_absent') is True, '超长中间轮按整轮省略，不挤掉可容纳的早期约束')
-        check('context_scope', selected == {f'context-{index:02}' for index in range(20) if index != 10}
-              and probe.get('private_scope_absent') is True, '不同主题、已撤回及未来轮次不能进入上下文')
-        check('history_budget', manifest.get('candidate_count') == 20
-              and manifest.get('history_estimated_tokens', -1) <= manifest.get('history_budget', -2),
-              '候选数与预算取舍可回查；字节估算不冒充实测token')
+        candidate_count = manifest.get('candidate_count')
+        omitted = manifest.get('omitted_turn_ids', [])
+        calls = probe.get('calls', 0)
+        peak, budget = probe.get('peak'), probe.get('budget')
+        check('model_input_budget', peak <= budget if calls else None,
+              f'{calls} 次模型入口；峰值 {peak or 0}/{budget or 0}（含工具和输出预留，非实测 token）')
+        check('model_input_tool_pairs', probe.get('paired') if calls else None, '每次送入模型的原生工具调用均与结果完整配对')
+        details = {
+            'context.long_history': (
+                ('early_constraint_retained', 'constraint_in_input', '较早的组数、次数、休息和保存约束进入模型'),
+                ('oversize_turn_omitted', 'oversize_absent', '超长历史整轮省略，不截成残片'),
+                ('old_scope_excluded', 'private_scope_absent', '其他主题、已删除及未来轮没有进入模型'),
+            ),
+            'context.topic_isolation': (
+                ('current_topic_retained', 'current_topic_present', '保留当前主题内的历史简称'),
+                ('other_turns_excluded', 'other_turns_absent', '过滤其他主题、训练会话、删除、失败和未来轮次'),
+            ),
+            'context.private_projection': (
+                ('attachment_locator_retained', 'locator_present', '保留附件类型和可重读的轮次定位'),
+                ('private_details_excluded', 'private_absent', '原话、工具参数、识别原文、旧回答和旧推理均未重放'),
+            ),
+            'context.tool_pairs': (
+                ('stable_evidence_retained', 'stable_pair_present', '保留稳定来源的真实调用及证据原话'),
+                ('oversize_pair_omitted', 'large_pair_absent', '超大工具结果所在轮次的调用、结果、问答一并省略'),
+            ),
+            'context.stale_refresh': (
+                ('stale_snapshot_excluded', 'stale_absent', '旧工具数值和旧回答没有进入模型'),
+                ('refresh_locator_retained', 'refresh_present', '历史统计只保留可重读定位，明确标记需要刷新'),
+                ('refreshed_result_seen', 'fresh_present', '当前实际读取的新统计进入后续模型调用'),
+            ),
+            'context.runtime_trim': (
+                ('runtime_trim_triggered', 'runtime_trimmed', '初次输入有旧轮，读到工具结果后的输入已移出旧轮'),
+                ('latest_tool_result_kept', 'fresh_tool_present', '动态裁剪后仍有最新的实际训练统计'),
+            ),
+            'context.budget_finalize': (
+                ('tools_dropped_on_finalize', 'finalized_without_tools', '收尾调用的工具列表为空，仍保留方案结果'),
+            ),
+            'context.review_budget': (
+                ('review_input_recorded', 'review_attempted', '复查输入经过预算检查，超额后未送到模型入口'),
+                ('review_draft_withheld', 'draft_withheld', '未核验的候选正文没有作为结果发布'),
+            ),
+        }
+        for identity, key, label in details[scenario.id]:
+            condition = probe.get(key) if calls else None
+            if key in {'oversize_absent', 'large_pair_absent'} and condition is not None:
+                condition = condition and ('context-10' if key == 'oversize_absent' else 'context-large') in omitted
+            check(identity, condition, label)
+        if scenario.fixture == 'long_history':
+            check('history_budget', candidate_count == 20
+                  and 0 <= manifest.get('history_estimated_tokens', -1) <= manifest.get('history_budget', -2),
+                  f'候选 {candidate_count} 轮，初始装配保留 {len(selected)} 轮、省略 {len(omitted)} 轮')
+        if scenario.id == 'context.runtime_trim':
+            runtime_omitted = manifest.get('runtime_omitted_turn_ids') or []
+            check('runtime_omissions_after_initial_selection', bool(runtime_omitted) and not omitted
+                  and len(selected) == candidate_count == 4 and set(runtime_omitted) <= selected,
+                  f'初始装配保留 {len(selected)} 轮；运行时裁剪 {len(runtime_omitted)} 轮')
+        if scenario.id == 'context.budget_finalize':
+            trace = turns[0].get('steps', []) if turns else []
+            check('context_finalize_trace', any(row.get('tool') == 'context_finalize' and row.get('success') is True for row in trace),
+                  '运行轨迹确认进入上下文预算只读收尾')
+        if scenario.id == 'context.review_budget':
+            reviewers = [row for row in manifest.get('model_inputs', []) if row.get('agent') == 'reviewer']
+            review_peak = max((row.get('estimated_tokens', 0) + row.get('output_reserved_tokens', 0) for row in reviewers), default=0)
+            check('review_context_over_budget', bool(reviewers) and budget is not None and review_peak > budget,
+                  f'复查通路预算检查 {review_peak}/{budget or 0}（含输出预留）')
     if scenario.fixture=='nutrition_comparison':
         versions=[]
         for index,expected in enumerate(scenario.expected_json):
