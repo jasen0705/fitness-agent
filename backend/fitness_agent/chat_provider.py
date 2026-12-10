@@ -3,12 +3,14 @@ import hashlib
 import json
 import math
 import uuid
+from time import perf_counter
 from urllib.parse import urlparse
 
 import httpx
 from json_repair import repair_json
 from pydantic import ValidationError
 
+from .observability import TextTiming, active_span, model_cache, span
 from .providers import ConfigurationError, ProviderError, serialize_cached_call
 
 
@@ -188,11 +190,13 @@ class ChatProvider:
                                      + "；独立服务需要自己的密钥及价格")
         cached = self.db.cache_get(cache_key)
         if cached:
+            model_cache(payload["model"])
             if self.on_text_delta and cached.get("content"):
                 self.on_text_delta(cached["content"])
             return cached
         if self.db.cache_get("chat-truncated:" + cache_key):
-            raise OutputLimitError("对话回复达到长度上限，请拆分问题后重试")
+            with span("cache", "output_limit_cache", model=payload["model"]):
+                raise OutputLimitError("对话回复达到长度上限，请拆分问题后重试")
         input_bound = len(json.dumps(payload, ensure_ascii=False).encode())
         estimate = (input_bound * input_rate + payload["max_tokens"] * output_rate) / 1_000_000
         billing_key = cache_key + ":" + uuid.uuid4().hex
@@ -201,19 +205,20 @@ class ChatProvider:
         tokens = {}
         usage = {"kind": "conversation", "model": payload["model"], "estimated": True}
         try:
-            if self.on_text_delta:
-                choice = self._stream(payload, tokens)
-            else:
-                response = self.client.post(self.base.rstrip("/") + "/chat/completions",
-                                            headers={"Authorization": "Bearer " + self.key}, json=payload)
-                self._check_http(response)
-                result = response.json()
-                if isinstance(result.get("usage"), dict):
-                    tokens.update(result["usage"])
-                choice = result["choices"][0]
-            if choice.get("finish_reason") == "length":
-                raise OutputLimitError("对话回复达到长度上限，请拆分问题后重试")
-            message = self._validate_message(choice["message"])
+            with span("upstream", "chat_completion", model=payload["model"]):
+                if self.on_text_delta:
+                    choice = self._stream(payload, tokens)
+                else:
+                    response = self.client.post(self.base.rstrip("/") + "/chat/completions",
+                                                headers={"Authorization": "Bearer " + self.key}, json=payload)
+                    self._check_http(response)
+                    result = response.json()
+                    if isinstance(result.get("usage"), dict):
+                        tokens.update(result["usage"])
+                    choice = result["choices"][0]
+                if choice.get("finish_reason") == "length":
+                    raise OutputLimitError("对话回复达到长度上限，请拆分问题后重试")
+                message = self._validate_message(choice["message"])
             self.db.cache_set(cache_key, message)
             return message
         except OutputLimitError:
@@ -238,6 +243,8 @@ class ChatProvider:
     @staticmethod
     def _check_http(response):
         """只暴露状态码，远程错误正文可能含密钥或用户上下文。"""
+        if (current := active_span.get()) is not None:
+            current["http_status"] = response.status_code
         if response.status_code >= 400:
             raise ProviderError(f"对话模型请求失败（HTTP {response.status_code}），请检查模型和工具调用权限")
 
@@ -276,6 +283,8 @@ class ChatProvider:
         body = {**payload, "stream": True, "stream_options": {"include_usage": True}}
         message = {"role": "assistant", "content": ""}
         calls, finish, done = {}, None, False
+        observation = active_span.get()
+        timing = TextTiming(perf_counter()) if observation is not None else None
         with self.client.stream("POST", self.base.rstrip("/") + "/chat/completions",
                                 headers={"Authorization": "Bearer " + self.key}, json=body) as response:
             self._check_http(response)
@@ -308,6 +317,9 @@ class ChatProvider:
                             raise ProviderError("对话模型流式响应无效，请稍后重试")
                         message[field] = message.get(field, "") + text
                         if field == "content" and text:
+                            if timing is not None:
+                                timing.accept(text, delta=True)
+                                observation["text"] = timing.snapshot()
                             self.on_text_delta(text)
                 parts = delta.get("tool_calls")
                 if parts is None:

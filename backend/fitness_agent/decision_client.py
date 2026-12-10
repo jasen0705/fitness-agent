@@ -6,6 +6,7 @@ import uuid
 
 import httpx
 
+from .observability import model_cache, span
 from .providers import serialize_cached_call
 
 
@@ -69,6 +70,7 @@ class DecisionClient:
         cached = self.db.cache_get(cache_key)
         self.cache_hit = cached is not None
         if cached is not None:
+            model_cache(self.model)
             return validate_answers(cached, questions)
         settings = self.settings
         if self.provider == 'jev' and settings.jev_missing_config:
@@ -78,11 +80,12 @@ class DecisionClient:
             raise ValueError("判断请求费用预留未成功，已阻止发送")
         try:
             with httpx.Client(timeout=timeout, trust_env=self.provider != 'laya') as client:
-                response = client.post(self.base + "/v1/systemone",
-                                       headers=({"Authorization": "Bearer " + self.key} if self.key else {}),
-                                       json={"model": self.model, "state": state, "questions": questions})
-                response.raise_for_status()
-                result = validate_answers(response.json(), questions)
+                with span("upstream", "decision_request", model=self.model):
+                    response = client.post(self.base + "/v1/systemone",
+                                           headers=({"Authorization": "Bearer " + self.key} if self.key else {}),
+                                           json={"model": self.model, "state": state, "questions": questions})
+                    response.raise_for_status()
+                    result = validate_answers(response.json(), questions)
             self.db.cache_set(cache_key, result)
             return result
         finally:

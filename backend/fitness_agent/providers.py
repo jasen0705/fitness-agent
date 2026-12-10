@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, ValidationIn
 from .config import SUPPORTED_ASR_MODELS
 from .media import INSPECTION_IMAGE_TOKENS
 from .models import Draft, Evidence, InspectionView, StrictModel, WorkoutItem
+from .observability import model_cache, span
 
 ASR_PARSER_VERSION = "cumulative-word-sentences-v2"
 INSPECTION_RULES = (
@@ -318,6 +319,7 @@ class BailianProvider:
         """调用语音识别并返回规范化后的转写。"""
         cached = self.db.cache_get(cache_key)
         if cached is not None:
+            model_cache(self.settings.asr_model)
             normalized = normalize_asr_result(cached, offset, duration)
             if normalized != cached:
                 self.db.cache_set(cache_key, normalized)
@@ -335,7 +337,9 @@ class BailianProvider:
             body["parameters"]["vocabulary"] = self.settings.effective_asr_vocabulary
         events = []
         try:
-            with self.client.stream("POST", self.settings.asr_api_url, headers={"Authorization": "Bearer " + self.settings.api_key, "X-DashScope-SSE": "enable"}, json=body) as response:
+            with span("upstream", "speech_recognition", model=self.settings.asr_model), self.client.stream(
+                    "POST", self.settings.asr_api_url, headers={"Authorization": "Bearer " + self.settings.api_key,
+                    "X-DashScope-SSE": "enable"}, json=body) as response:
                 response.raise_for_status()
                 if "text/event-stream" in response.headers.get("content-type", ""):
                     payload = []
@@ -371,6 +375,7 @@ class BailianProvider:
         """调用视觉模型并校验返回的 JSON 结构。"""
         cached = self.db.cache_get(cache_key)
         if cached is not None:
+            model_cache(self.settings.vision_model)
             return schema.model_validate(cached, context={"model_generated": True, "frame_count": len(frames)}).model_dump()
         invalid = self.db.cache_get("invalid-json:" + cache_key)
         if invalid:
@@ -409,9 +414,11 @@ class BailianProvider:
                    "response_format": {"type": "json_object"}, "enable_thinking": False, "max_tokens": max_tokens, "temperature": 0.1}
         metered = False
         try:
-            response = self.client.post(self.settings.api_base_url.rstrip("/") + "/chat/completions", headers={"Authorization": "Bearer " + self.settings.api_key}, json=payload)
-            response.raise_for_status()
-            data = response.json()
+            with span("upstream", "vision_completion", model=self.settings.vision_model):
+                response = self.client.post(self.settings.api_base_url.rstrip("/") + "/chat/completions",
+                                            headers={"Authorization": "Bearer " + self.settings.api_key}, json=payload)
+                response.raise_for_status()
+                data = response.json()
             usage = data.get("usage", {})
             known = isinstance(usage.get("prompt_tokens"), int) and isinstance(usage.get("completion_tokens"), int)
             actual = (usage["prompt_tokens"] * self.settings.vision_input_per_million + usage["completion_tokens"] * self.settings.vision_output_per_million) / 1_000_000 if known else estimate

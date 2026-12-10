@@ -102,6 +102,14 @@ Docker Desktop 的 Linux daemon 未运行，本机未构建容器。新仓库 [L
 
 Vite 已升级至 6.4.6。`npm audit --omit=dev` 无已知问题；构建用 Workbox 依赖链仍报告 6 项低/中等级 advisory，未使用强制降级插件的自动修复。最终发布的是静态文件，未在 Vercel 对外运行构建工具服务。
 
+## 运行观测
+
+「评测 → 运行观测」查看最近 24 小时或 7 天的执行结果、耗时与账本用量。点击请求列表的「查看调用链」查某次执行，聊天里的「运行详情」可以查看这轮最新一次执行。同一请求的显式续接会生成新链路，断线重连只读取当前快照。
+
+- 服务端日志输出 JSON 行。Windows 通过后台脚本启动时可到 `.cache/server/chat-site.log` 按 `trace_id` 查找，云服务器用 `journalctl -u lianji.service -o cat` 查看。记录内容限于阶段、结果、耗时、模型标识和账本用量，鉴权信息及用户内容不进入观测。
+- 运行摘要与调用链在 SQLite 保留 14 天，随后由后续运行清理。浏览器首字从发送到前端正文显示计时，服务端首字从收到请求到首次发出正文计时。上游首段仅有流式调用样本，完整终态重放与离开页面的缺测都保留为空。
+- 首次更新后从新运行开始统计。默认展示日常流量，可切换离线评测，比较版本时同时看样本数和测试场景。单轮账本结算含保守预估金额。
+
 ## GitHub 与官方参考
 
 - [vite-plugin-pwa React 示例](https://github.com/vite-pwa/vite-plugin-pwa/tree/main/examples/react-router)：已阅读配置、ReloadPrompt 与 MIT 许可，使用该插件生成 manifest/SW，更新采用 prompt。

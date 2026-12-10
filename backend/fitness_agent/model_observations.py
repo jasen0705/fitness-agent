@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import Field, ValidationError, model_validator
 
 from .models import StrictModel
+from .observability import span
 
 
 class ModelAttempt(StrictModel):
@@ -28,12 +29,13 @@ class ModelAttempt(StrictModel):
 
 
 @contextmanager
-def observe_model_call(runner, agent, stage):
+def observe_model_call(runner, agent, stage, frame=None):
     """计时只包围Provider；正常聊天沿用原记录短事务落盘，失败不掩盖原异常。"""
     started = perf_counter()
     row = {'call_index': runner.calls, 'agent': agent, 'stage': stage, 'status': 'returned', 'error_type': None}
     try:
-        yield
+        with span("model", stage, agent=agent, frame=frame):
+            yield
     except BaseException as error:
         row.update(status='error', error_type=type(error).__name__)
         raise

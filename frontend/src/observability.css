@@ -1,0 +1,33 @@
+/* 运行观测沿用评测页排版，横向表格和层级缩进限制在各自卡片中。 */
+.observation-filters { display: flex; gap: 12px; flex-wrap: wrap; margin: 18px 0; }
+.observation-filters label { display: grid; gap: 4px; min-width: 115px; color: #555f72; font-size: 12px; }
+.observation-filters select { min-height: 40px; max-width: 250px; }
+.observation-score { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.observation-score > div, .observation-panel { padding: 16px; border: 1px solid #e1e5ed; border-radius: 12px; background: #fff; min-width: 0; }
+.observation-score span, .observation-score small, .observation-table-wrap td small { display: block; color: #606b7e; font-size: 12px; line-height: 1.5; }
+.observation-score strong { display: block; margin: 7px 0; font-size: clamp(18px, 2vw, 28px); overflow-wrap: anywhere; }
+.observation-panel { margin-bottom: 16px; }
+.observation-panel h3 { margin: 0 0 8px; font-size: 16px; }
+.observation-table-wrap { overflow-x: auto; }
+.observation-table-wrap table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+.observation-table-wrap th, .observation-table-wrap td { padding: 10px 8px; border-bottom: 1px solid #edf0f5; text-align: left; }
+.observation-table-wrap td:first-child, .observation-table-wrap button { white-space: nowrap; }
+.observation-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.observation-list-heading select { min-height: 40px; font-size: 13px; }
+.observation-inspector summary { min-height: 44px; cursor: pointer; align-content: center; }
+.observation-trace-meta { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 8px 0 12px; font-size: 12px; overflow-wrap: anywhere; }
+.observation-trace-meta dt { color: #626b7d; }
+.observation-trace-meta dd { margin: 3px 0; }
+.observation-span-list { list-style: none; margin: 6px 0 0; padding: 0; }
+.observation-span-list .observation-span-list { border-left: 1px solid #dbe2ee; padding-left: 10px; }
+.observation-span-list li { margin-bottom: 8px; }
+.observation-span-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; word-break: break-word; }
+.observation-span-heading small, .observation-span-meta { color: #606b7e; font-size: 11px; }
+.observation-waterfall { height: 5px; background: #eef1f6; border-radius: 4px; margin-top: 4px; overflow: hidden; position: relative; }
+.observation-waterfall span { position: absolute; height: 100%; min-width: 2px; background: #505ccc; border-radius: 4px; }
+.observation-waterfall.has-error span { background: #bc573e; }
+@media (max-width: 700px) {
+  .observation-score { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .observation-filters label { flex: 1 1 115px; }
+  .observation-filters select { min-width: 0; max-width: 100%; }
+}

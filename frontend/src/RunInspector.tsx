@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { api } from './api';
+import { TurnTrace } from './ObservabilityPage';
 import type { RunDetail, RunEvent } from './engineeringTypes';
 import { ErrorBox, useResource } from './ui';
 
@@ -42,6 +43,7 @@ export default function RunInspector({ turnId, status }: { turnId: string; statu
       <p>输入 Token 估算：{data.context.input_estimated_tokens ?? '未采集'}</p><p className="fine-print">{data.context.count_method || '估算方法未采集'}；供应商用量与实际计费未在此采集。</p>
       <h3>验证与人工操作</h3><p>应用内回答审核：{statusLabel[data.quality.status || ''] || '未采集'}</p><p className="fine-print">运行完成不等于内容正确。候选须在对话中由本人明确采用；浏览详情不会写入实际训练。</p>
       <details><summary>Provider 方法观测</summary>{data.model_attempts === null ? <p>未采集</p> : <><p>记录完整性：{data.model_attempts_complete == null ? '未采集' : data.model_attempts_complete ? '完整' : '不完整'}</p>{data.model_attempts.map(row => <p key={row.ordinal}>{row.ordinal} · {roleLabel[row.agent] || row.agent} / {row.stage} · {row.status} · {row.duration_ms.toFixed(1)} ms</p>)}</>}<p className="fine-print">{data.notice}</p></details>
+      <TurnTrace turnId={turnId} status={status}/>
       <button className="text-button" onClick={resource.reload}>重新读取记录</button>
     </>}
   </aside>;

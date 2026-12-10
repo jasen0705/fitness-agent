@@ -10,7 +10,8 @@ let cursor = 0, pending, data = null, postResponse = { id: 'new-offline' }, reso
 function load(file, mocks = {}) {
   // 只替换网络和 Hook 边界；导航判断与按钮处理使用正式实现。
   const module = { exports: {} };
-  const { outputText } = ts.transpileModule(readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } });
+  const source = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } });
   vm.runInNewContext(outputText, { exports: module.exports, require: name => mocks[name] || (name.endsWith('.css') ? {} : mocks.localStubs && name.startsWith('./') ? { default: () => null } : require(name)), setInterval, clearInterval, sessionStorage: { getItem: () => null } });
   return module.exports;
 }
@@ -42,6 +43,8 @@ assert.equal(nav.navigationOwner('memory'), 'evaluations');
 assert.equal(nav.navigationLabel({tab:'memory'}), '知识库');
 assert.equal(nav.navigationLabel({tab:'memory',knowledgeSection:'meals'}), '饮食库');
 assert.equal(nav.navigationOwner('evaluations'), 'evaluations');
+assert.equal(nav.navigationOwner('observability'), 'evaluations');
+assert.equal(nav.navigationLabel({tab:'observability'}), '运行观测');
 assert.equal(nav.navigationOwner('architecture'), 'chat');
 const sidebar = load('SidebarNavigation.tsx', { react, './navigation': nav });
 state.length = 0; cursor = 0;
@@ -94,7 +97,8 @@ assert.ok(nodes(conversationView()).some(node => node.props?.turnId === 'second'
 state.length = 0; cursor = 0;
 const postedBodies = [];
 const api = { api: async path => { calls.push(path); return data; }, post: async (path, body) => { calls.push(path); postedBodies.push(body); return postResponse; } };
-const inspector = load('RunInspector.tsx', { react, './api': api, './ui': ui });
+const observationPage = load('ObservabilityPage.tsx', { react, './api': api, './ui': ui });
+const inspector = load('RunInspector.tsx', { react, './api': api, './ui': ui, './ObservabilityPage': observationPage });
 const event = { ordinal: 1, agent: 'training', tool: 'get_history', success: false, summary: '读取实际历史', arguments: {}, duration_ms: null, error: '来源版本已变化' };
 let output = inspector.EventSequence({ events: [event] });
 assert.match(text(output), /阻断.*来源版本已变化/s);

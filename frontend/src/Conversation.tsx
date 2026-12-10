@@ -193,7 +193,34 @@ export function Conversation({threadId,onHistoryChange,onSheet,onSession,onConfi
   const turns=(history.data||[]).filter(turn=>!turn.session_id&&(turn.thread_id||'legacy')===topic).map(turn=>turn.status!=='running'||connections[turn.id]?turn:updates[turn.id]||turn);
   const runningIds=turns.filter(turn=>turn.status==='running').map(turn=>turn.id),runningKey=runningIds.join(','),running=runningIds.length>0;
   const [inspectorVisible,setInspectorVisible]=useState(false);
-  useEffect(()=>{setUpdates({});setConnections({});sentTurn.current=null;setAttachments([]);setAttachmentQuote(null);setUploadingFile(null);pendingSend.current=null;},[context]);
+  const timing=useRef<{id:string;trace:string;started:number;first?:number;last?:number;gap?:number;text?:string}|null>(null);
+  useEffect(()=>{
+    // 记录本设备刚发起请求的正文提交时间，隐藏页面和重复快照不计入可见分片间隔。
+    const sample=timing.current;
+    const turn=sample&&turns.find(item=>item.id===sample.id&&item.trace_id===sample.trace);
+    if(!sample||!turn)return;
+    const value=(turn.status==='running'?turn.stream_text:turn.card?.text)?.trim();
+    if(document.visibilityState==='visible'&&value&&value!==sample.text){
+      const now=performance.now();
+      sample.first??=now-sample.started;
+      if(turn.status==='running'&&sample.last!=null)sample.gap=Math.max(sample.gap??0,now-sample.last);
+      sample.text=value;
+      sample.last=now;
+    }
+    if(turn.status!=='running'){
+      timing.current=null;
+      if(sample.first!=null)void post(`/observability/turns/${encodeURIComponent(turn.id)}/browser`,{
+        trace_id:sample.trace,first_ms:sample.first,max_gap_ms:sample.gap??null
+      }).catch(()=>undefined);
+    }
+  });
+  useEffect(()=>{
+    // 从后台回前台时，之前的分片间隔失去可比性。
+    const resetGap=()=>{if(timing.current)timing.current.last=undefined;};
+    document.addEventListener('visibilitychange',resetGap);
+    return()=>document.removeEventListener('visibilitychange',resetGap);
+  },[]);
+  useEffect(()=>{timing.current=null;setUpdates({});setConnections({});sentTurn.current=null;setAttachments([]);setAttachmentQuote(null);setUploadingFile(null);pendingSend.current=null;},[context]);
   useEffect(()=>{
     if(!runningKey)return;
     const controller=new AbortController(),{signal}=controller;
@@ -275,14 +302,22 @@ export function Conversation({threadId,onHistoryChange,onSheet,onSession,onConfi
         :attachments.length?{attachments:attachments.map(source=>({attachment_id:source.id}))}:{})};
       const key=JSON.stringify(payload);
       if(pendingSend.current?.key!==key)pendingSend.current={key,id:id()};
+      const started=performance.now();
       const turn=await post<ChatTurn>('/chat',{...payload,request_id:pendingSend.current.id});
-      if(!mounted.current||currentContext.current!==context)return;setSelectedRun(turn.id);sentTurn.current=turn.id;history.setData(previous=>[...(previous||[]).filter(item=>item.id!==turn.id),turn]);setText('');setAttachments([]);setAttachmentQuote(null);pendingSend.current=null;history.reload();onHistoryChange?.();
+      if(!mounted.current||currentContext.current!==context)return;
+      if(turn.trace_id&&turn.status==='running')timing.current={id:turn.id,trace:turn.trace_id,started};
+      setSelectedRun(turn.id);sentTurn.current=turn.id;history.setData(previous=>[...(previous||[]).filter(item=>item.id!==turn.id),turn]);setText('');setAttachments([]);setAttachmentQuote(null);pendingSend.current=null;history.reload();onHistoryChange?.();
     });
   }
   function resume(turnId:string):Promise<void> {
     // 显式继续失败节点，不重发问题；恢复后的快照重新订阅，旧主题响应不写入新主题。
     if(confirmationLock.current||running)return Promise.resolve();
-    return action.act(async()=>{const turn=await post<ChatTurn>(`/chat/${encodeURIComponent(turnId)}/retry`);if(!mounted.current||currentContext.current!==context)return;setUpdates(previous=>({...previous,[turn.id]:turn}));setConnections(previous=>{const next={...previous};delete next[turn.id];return next;});history.setData(previous=>(previous||[]).map(item=>item.id===turn.id?turn:item));history.reload();});
+    return action.act(async()=>{
+      const started=performance.now();
+      const turn=await post<ChatTurn>(`/chat/${encodeURIComponent(turnId)}/retry`);
+      if(!mounted.current||currentContext.current!==context)return;
+      if(turn.trace_id&&turn.status==='running')timing.current={id:turn.id,trace:turn.trace_id,started};
+      setUpdates(previous=>({...previous,[turn.id]:turn}));setConnections(previous=>{const next={...previous};delete next[turn.id];return next;});history.setData(previous=>(previous||[]).map(item=>item.id===turn.id?turn:item));history.reload();});
   }
   const inspected=turns.find(turn=>turn.id===selectedRun)||turns.at(-1);
   return <div className={`conversation conversation-workbench ${turns.length?'has-conversation':'is-empty'} ${inspected&&inspectorVisible?'has-inspector':''}`}>

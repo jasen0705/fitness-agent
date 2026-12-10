@@ -164,6 +164,9 @@ def observe_one_attachment(db, settings, body, step):
     key = VERSION+':'+hashlib.sha256(json.dumps([source['id'], source['normalized_sha256'], body.text,
                                                configuration], ensure_ascii=False).encode()).hexdigest()
     if source.get('analysis_key') == key and source.get('observation'):
+        from .observability import model_cache
+
+        model_cache(settings.vision_model if source['kind'] == 'image' else settings.asr_model)
         observation = source['observation']
         step('knowledge', 'read_chat_attachment', '复用本次已保存的附件识别，不重新发送媒体')
     else:

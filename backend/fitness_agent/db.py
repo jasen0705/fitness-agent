@@ -183,8 +183,12 @@ class Database:
         if not math.isfinite(amount) or amount < 0:
             raise ValueError("实际费用不能为负")
         with self.transaction() as conn:
-            conn.execute("UPDATE costs SET reserved=0,spent=?,status='settled',usage=? WHERE key=?",
-                         (amount, encode(usage), key))
+            result = conn.execute("UPDATE costs SET reserved=0,spent=?,status='settled',usage=? WHERE key=?",
+                                  (amount, encode(usage), key))
+        if result.rowcount:
+            from .observability import record_usage
+
+            record_usage(key, amount, usage)
 
     def release_cost(self, key):
         """释放预留成本。"""

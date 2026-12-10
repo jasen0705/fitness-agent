@@ -268,7 +268,15 @@ class FitnessAgent:
             self.current_state['response_contract'] = contract
         from .decision_routing import route_decision
 
-        decision = route_decision(self)
+        if self.provider.settings.chat_decision_enabled:
+            from .observability import span
+
+            with span('stage', 'decision_route', agent='coordinator') as observation:
+                decision = route_decision(self)
+                if observation is not None and decision is not None and decision['status'] == 'unavailable':
+                    observation.update(status='degraded', error_code='decision_unavailable')
+        else:
+            decision = None
         if decision is not None:
             self.current_state['decision_routing'] = decision
             self.trace.append({'agent': 'coordinator', 'tool': 'decision_route', 'success': decision['status'] != 'unavailable',

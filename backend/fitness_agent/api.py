@@ -130,7 +130,7 @@ class UploadLimitMiddleware:
 
 
 def create_app(settings: Settings | None = None, *, run_workers=True, frontend_dir: Path | None = None,
-               require_access_code=True):
+               require_access_code=True, observation_environment='local'):
     """构建应用，默认校验访问码；仅本机调试启动器显式关闭登录门禁。"""
     settings = settings or Settings()
     if (settings.data_dir / '.restore-incomplete').exists():
@@ -184,7 +184,11 @@ def create_app(settings: Settings | None = None, *, run_workers=True, frontend_d
     register_personal_training(app, db)
     register_external_records(app, db)
     register_xunji_templates(app, db)
-    register_conversation(app, db, settings)
+    from .observability import ObservationStore, code_version, register_observability
+
+    observation_store = ObservationStore(db)
+    register_observability(app, observation_store)
+    register_conversation(app, db, settings, observation_store, code_version(), observation_environment)
     register_reference(app, db)
     register_personal_records(app, db)
     register_food_catalog(app)

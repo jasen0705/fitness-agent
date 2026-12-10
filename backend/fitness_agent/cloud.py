@@ -12,7 +12,7 @@ def create_cloud_app():
         raise ValueError('云端请设置至少 24 位的 FITNESS_ACCESS_TOKEN，仅在后端配置，不写入 VITE 变量')
     if not settings.allowed_origins:
         raise ValueError('云端请设置 FITNESS_ALLOWED_ORIGINS 为 Vercel 正式域名的 JSON 数组')
-    return create_app(settings)
+    return create_app(settings, observation_environment='cloud')
 
 
 def main():

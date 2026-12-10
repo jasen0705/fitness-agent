@@ -15,7 +15,7 @@ function load(file,mocks={}){
   // 只替换Hook和外部边界，保留正式的校验函数与事件处理代码。
   const module={exports:{}};
   const code=ts.transpileModule(readFileSync(new URL(`../src/${file}`,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
-  vm.runInNewContext(code,{exports:module.exports,require:name=>mocks[name]||(name.startsWith('./')?{default:()=>null}:require(name)),FormData,File,URL,AbortController,sessionStorage:{getItem:()=>null,setItem(){},removeItem(){}},setInterval,clearInterval});return module.exports;
+  vm.runInNewContext(code,{exports:module.exports,require:name=>mocks[name]||(name.startsWith('./')?{default:()=>null}:require(name)),FormData,File,URL,AbortController,performance,sessionStorage:{getItem:()=>null,setItem(){},removeItem(){}},setInterval,clearInterval});return module.exports;
 }
 const attachments=load('ChatAttachments.tsx',{react,'./api':api,'./ui':ui});
 assert.throws(()=>attachments.validateChatFile(new File([],'empty.png')),/为空/);

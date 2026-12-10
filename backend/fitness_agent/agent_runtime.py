@@ -22,6 +22,7 @@ from .context_management import estimate_tokens, fingerprint
 from .db import BudgetExceeded
 from .handoff_context import delegation_spec, fact_references, select_handoff
 from .model_observations import observe_model_call
+from .observability import active_run, error_code, span
 from .providers import ConfigurationError, ProviderError
 from .query_review import QueryReviewBlocked
 from .response_contracts import contract_issue
@@ -525,7 +526,7 @@ class AgentRuntime:
             try:
                 frame['callable_tools'] = [tool['function']['name'] for tool in specs]
                 frame['handoff_fact_refs'] = list(fact_references(runner.facts)) if main and not frame['final'] else []
-                with observe_model_call(runner, frame['agent'], 'generation'):
+                with observe_model_call(runner, frame['agent'], 'generation', frame):
                     response = (bounded(frame["messages"], specs, frame["request_key"], output_tokens)
                         if bounded and output_tokens < runner.provider.settings.chat_max_output_tokens
                         else runner.provider.complete(frame["messages"], specs, frame["request_key"]))
@@ -539,7 +540,7 @@ class AgentRuntime:
                 if not self.context_allowed(frame["agent"], key, closing):
                     raise
                 frame.update(final=True, harness_stop=reason, messages=closing)
-                with observe_model_call(runner, frame['agent'], 'budget_final'):
+                with observe_model_call(runner, frame['agent'], 'budget_final', frame):
                     response = runner.provider.complete(closing, [], key)
                 runner.trace.append({"agent": frame["agent"], "tool": "budget_finalize", "success": True,
                                      "reason": "保留证据、关闭工具，在原费用预算和输出额度内只读收尾"})
@@ -585,6 +586,13 @@ class AgentRuntime:
 
     def execute_tool(self, state, frame):
         """校验并执行一个原生工具请求，按顺序回填结果，返回是否触发 Harness 拦截。"""
+        name = frame["pending"][0]["function"]["name"]
+        safe_name = name if name in CATALOG or name in {'load_tools', 'delegate'} else 'unknown_tool'
+        with span('tool', safe_name, agent=frame['agent'], frame=frame) as observation:
+            return self._execute_tool(state, frame, observation)
+
+    def _execute_tool(self, state, frame, observation):
+        """让已捕获的业务失败也能进入调用链，同时保留原工具返回和副作用。"""
         runner = self.runner
         call = frame["pending"][0]
         name = call["function"]["name"]
@@ -653,7 +661,9 @@ class AgentRuntime:
                                             if request.operation == 'personal_training' else [*sorted(PROGRAM_TOOLS),"get_next_training","propose_next_training"]
                                             if request.operation == "training_program" else ["prepare_training_nutrition_move"] if request.operation == "training_nutrition_move" else [],
                                         "rounds": min((6 if request.operation == "training_program" else self.harness.child_rounds) + (frame.get('tool_mode', 'full') == 'progressive'), runner.execution_limit - runner.calls - 1),
-                                        "first_fact": len(runner.facts)})
+                                        "first_fact": len(runner.facts), "observation_delegate": runner.delegate_count})
+                if (run := active_run.get()) is not None:
+                    run.delegate(state["frames"][-1])
                 return False
             runner.tool_count += 1
             runner.step(frame["agent"], name, CATALOG[name][1].split("；", 1)[0])
@@ -677,6 +687,10 @@ class AgentRuntime:
             if checkpoint_write:
                 self.check_versions(state)
             result = runner.tools.invoke(name, args, key)
+            if observation is not None:
+                observation["operation"] = "write" if writing else "read" if name in READ_ONLY_TOOLS else "prepare"
+                if result.get("error"):
+                    observation.update(status="error", error_code="tool_result_error")
             if name == 'get_history' and frame['agent'] == 'coordinator' and args.get('show_records') is True and result.get('performances'):
                 card_key = 'history:' + json.dumps(args, sort_keys=True)
                 runner.tools.add_card(card_key, {'type': 'stat', 'text': '', 'show_training_records': True,
@@ -710,6 +724,8 @@ class AgentRuntime:
             runner.step(frame["agent"], "result", CATALOG[name][1].split("；", 1)[0]
                         + ("未完成，请查看限制" if result.get("error") else "已完成"))
         except (ValidationError, ValueError, KeyError, HTTPException) as error:
+            if observation is not None:
+                observation.update(status="error", error_code=error_code(error))
             from .personal_training import PersonalContextMismatch
 
             detail = error.detail if isinstance(error, HTTPException) else "工具参数格式无效" if isinstance(error, ValidationError) else str(error)
@@ -894,6 +910,11 @@ class AgentRuntime:
                     runner.trace.append({'agent': 'coordinator', 'tool': 'response_contract', 'success': False})
             self.sync_answer(state)
         else:
+            if (run := active_run.get()) is not None:
+                observation = run.delegate(child)
+                if child.get("error"):
+                    observation.update(status="degraded", error_code="delegate_incomplete")
+                run.end(observation)
             facts = runner.facts[child["first_fact"]:]
             result = {"agent": SPECIALISTS[child["agent"]].label, "answer": child["answer"],
                       "verified_summaries": [{"tool": f["tool"], "arguments": f["arguments"], "summary": f["result"]["summary"]}

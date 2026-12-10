@@ -103,6 +103,9 @@ def test_stream_snapshots_reconnect_are_readonly_and_never_leak(client, app, mon
     replay = client.get(path)
     assert "最终正文" in replay.text and "event: done" in replay.text
     assert len(model.seen) == 1
+    trace = client.get(f"/api/observability/turns/{identity}").json()
+    assert trace["sse"]["count"] in {1, 2} and trace["sse"]["first_ms"] >= 0
+    assert trace["summary"]["provider_calls"] == 1 and trace["summary"]["upstream_requests"] == 0
     assert db.cost_history() == []
     assert client.get("/api/chat/missing-turn/stream").status_code == 404
     assert client.get("/api/chat/stream-live-turn/stream", headers={"X-Access-Token": "wrong"}).status_code == 401
