@@ -28,11 +28,14 @@ RUBRIC = """你是独立的对话结果评审员。评估最后一条用户请�
 fulfilled、needs_clarification、blocked_by_tool 和 insufficient_evidence 输出空数组；partial 或 misunderstood 至少一个问题。声称写入但只有描述工具时可输出 {"outcome":"misunderstood","issues":["missing_write","unsupported_claim"],"reason":"只查询了操作说明，实际没有写入回执。"}。reason 用一句简明中文，不复述私密原文、不输出内部推理。"""
 
 
+ReviewOutcome = Literal["fulfilled", "needs_clarification", "blocked_by_tool", "partial", "misunderstood", "insufficient_evidence"]
+ReviewIssue = Literal["off_topic", "context_mismatch", "missing_intent", "missing_write", "unsupported_claim", "numeric_mismatch"]
+
+
 class Verdict(StrictModel):
     """约束输出状态及原因，避免把格式错误或证据不足计成业务失败。"""
-    outcome: Literal["fulfilled", "needs_clarification", "blocked_by_tool", "partial", "misunderstood", "insufficient_evidence"]
-    issues: list[Literal["off_topic", "context_mismatch", "missing_intent", "missing_write",
-                         "unsupported_claim", "numeric_mismatch"]] = Field(max_length=6)
+    outcome: ReviewOutcome
+    issues: list[ReviewIssue] = Field(max_length=6)
     reason: str = Field(min_length=1, max_length=240)
 
     @model_validator(mode="after")

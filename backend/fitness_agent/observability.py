@@ -283,8 +283,7 @@ class ObservationStore:
             if self.business_review_enabled and run.mode == "real_execution" and summary["status"] == "completed":
                 conn.execute("INSERT INTO agent_business_reviews VALUES (?,'queued',NULL,?)", (run.trace_id, now()))
             cutoff = (datetime.now(UTC) - timedelta(days=RETENTION_DAYS)).isoformat()
-            conn.execute("DELETE FROM agent_business_reviews WHERE trace_id IN "
-                         "(SELECT trace_id FROM agent_observations WHERE started_at<?)", (cutoff,))
+            # 业务结论随聊天保留，诊断链路仍按原期限清理。
             conn.execute("DELETE FROM agent_observations WHERE started_at < ?", (cutoff,))
 
     def update_sse(self, run):
@@ -380,6 +379,9 @@ def dashboard(rows, environment, mode, version, model):
 
 def register_observability(app, store):
     """所有读写沿用 API 鉴权和身份隔离，只读详情不会触发任何模型调用。"""
+    from .business_dashboard import register_business_dashboard
+
+    register_business_dashboard(app, store.db)
     if not logger.handlers:
         logger.addHandler(logging.StreamHandler(sys.__stderr__))
         logger.setLevel(logging.INFO)

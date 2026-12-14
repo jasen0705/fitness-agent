@@ -1,6 +1,6 @@
 import { MessageSquare, Utensils, ChartNoAxesCombined, CalendarDays } from 'lucide-react';
 
-export type Tab = 'chat' | 'board' | 'meals' | 'plans' | 'library' | 'history' | 'bridge' | 'analytics' | 'personal' | 'profile' | 'memory' | 'evaluations' | 'observability' | 'architecture';
+export type Tab = 'chat' | 'board' | 'meals' | 'plans' | 'library' | 'history' | 'bridge' | 'analytics' | 'personal' | 'profile' | 'memory' | 'evaluations' | 'observability' | 'businessReviews' | 'architecture';
 export type PlanFilter = 'all' | 'original' | 'personal' | 'deleted';
 export type HistoryFilter = 'all' | 'active' | 'completed' | 'deleted';
 export type LibraryMode = 'saved' | 'reference';
@@ -17,7 +17,7 @@ export type NavGroup = typeof primaryNav[number]['id'];
 
 export function navigationOwner(tab: Tab): NavGroup {
   // 次级业务入口归属其证据或任务主线，保持侧栏高亮一致。
-  if (tab === 'memory' || tab === 'library' || tab === 'evaluations' || tab === 'observability') return 'evaluations';
+  if (tab === 'memory' || tab === 'library' || tab === 'evaluations' || tab === 'observability' || tab === 'businessReviews') return 'evaluations';
   if (tab === 'meals' || tab === 'personal') return 'meals';
   if (tab === 'board' || tab === 'analytics') return 'board';
   return 'chat';
@@ -30,6 +30,7 @@ export function navigationLabel(destination: Destination): string {
   if (destination.tab === 'profile') return '个人设置';
   if (destination.tab === 'architecture') return '架构与权限';
   if (destination.tab === 'observability') return '运行观测';
+  if (destination.tab === 'businessReviews') return '业务评审';
   if (destination.tab === 'bridge') return '训记衔接';
   if (destination.tab === 'analytics') return '训练面板';
   if (destination.tab === 'personal') return '饮食与身体';

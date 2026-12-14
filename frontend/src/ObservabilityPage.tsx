@@ -35,12 +35,12 @@ type Overview = {
 const outcomes: Record<string, string> = {
   completed: '完成', degraded: '降级返回', failed: '失败', interrupted: '中断', ok: '完成', error: '失败',
 };
-const businessLabels: Record<string, string> = {
-  fulfilled: '已达成', needs_clarification: '合理追问', partial: '部分完成', misunderstood: '答偏或未执行',
+export const businessLabels: Record<string, string> = {
+  fulfilled: '已达成', needs_clarification: '合理追问', partial: '部分完成', misunderstood: '意图偏差',
   blocked_by_tool: '工具受阻已说明', insufficient_evidence: '证据不足', unavailable: '评审未完成', budget_blocked: '预算拦截',
   ungraded: '未评审', queued: '待评审', running: '评审中',
 };
-const businessIssues: Record<string, string> = {
+export const businessIssues: Record<string, string> = {
   off_topic: '答非所问', context_mismatch: '前文衔接错误', missing_intent: '遗漏意图',
   missing_write: '缺少写入回执', unsupported_claim: '结论缺少依据', numeric_mismatch: '数值不一致',
 };

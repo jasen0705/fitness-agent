@@ -15,6 +15,7 @@ import XunjiBridge from './XunjiBridge';
 import { ArchitecturePage, EvaluationsPage } from './EngineeringPages';
 import KnowledgePage from './KnowledgePage';
 import ObservabilityPage from './ObservabilityPage';
+import BusinessDashboard from './BusinessDashboard';
 import type { TrainingPending } from './Training';
 import type { ChatThread, Status } from './types';
 import type { Destination, Tab } from './navigation';
@@ -137,12 +138,14 @@ export default function App() {
         {evaluationArea && <nav className="evaluation-sections" aria-label="评测栏目">
           <button type="button" aria-current={tab === 'evaluations' ? 'page' : undefined} onClick={() => navigate('evaluations')}>评测报告</button>
           <button type="button" aria-current={tab === 'observability' ? 'page' : undefined} onClick={() => navigate('observability')}>运行观测</button>
+          <button type="button" aria-current={tab === 'businessReviews' ? 'page' : undefined} onClick={() => navigate('businessReviews')}>业务评审</button>
           <button type="button" aria-current={tab === 'memory' || tab === 'library' ? 'location' : undefined} onClick={() => navigate('memory')}>知识库</button>
         </nav>}
         {(knowledgeMeals || tab === 'library') && <Back onClick={() => navigate('memory')}>返回知识库</Back>}
         {tab === 'memory' && !knowledgeMeals && <KnowledgePage key={chatThread} threadId={chatThread} onLibrary={() => navigate('library')} onMeals={() => requestNavigation({tab:'memory',knowledgeSection:'meals'})} onAsk={askAgent}/>}
         {tab === 'evaluations' && <EvaluationsPage/>}
         {tab === 'observability' && <div className="evaluation-page"><ObservabilityPage/></div>}
+        {tab === 'businessReviews' && <BusinessDashboard/>}
         {tab === 'board' && <TrainingBoard onNutrition={() => requestNavigation({tab:'meals',mealDiary:true})} onChat={() => navigate('chat')} onRecords={() => navigate('analytics')} onImport={() => navigate('bridge')}/>}
         {(tab === 'meals' || knowledgeMeals) && (destination.mealDiary ? <><Back onClick={()=>navigate('meals')}>返回饮食库</Back><PersonalRecordsPage mealsOnly/></> : <FoodLibrary onImport={askAgent} onDiary={()=>requestNavigation({tab:'meals',mealDiary:true})}/>)}
         {tab === 'architecture' && <ArchitecturePage/>}

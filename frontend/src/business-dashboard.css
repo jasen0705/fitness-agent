@@ -1,0 +1,64 @@
+/* 评审看板的数字、趋势和可下钻分类使用同一套紧凑布局。 */
+.business-dashboard { --business-ink: #192438; --business-muted: #57647a; --business-blue: #3459b9; --business-amber: #b45b31; --business-red: #a64043; --business-line: #e2e7f0; color: var(--business-ink); }
+.business-dashboard .section-head { align-items: end; gap: 14px; margin-bottom: 20px; flex-wrap: wrap; }
+.business-dashboard .head-actions { flex-wrap: wrap; gap: 8px; }
+.business-range { display: inline-flex; gap: 2px; border: 1px solid #d8e2f2; border-radius: 24px; background: #f0f4fb; padding: 3px; }
+.business-range button { min-height: 38px; padding: 0 13px; border: 0; border-radius: 20px; background: transparent; color: #384965; font: inherit; font-size: 13px; cursor: pointer; }
+.business-range button[aria-pressed="true"] { background: var(--business-blue); color: #fff; font-weight: 600; }
+.business-range button:focus-visible, .business-rank button:focus-visible, .business-case:focus-visible { outline: 2px solid var(--business-blue); outline-offset: 2px; }
+.business-kpis { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; margin: 0 0 16px; }
+.business-kpis > div, .business-panel { min-width: 0; border: 1px solid var(--business-line); border-radius: 14px; background: #fff; padding: 18px; }
+.business-kpis dt, .business-kpis small, .business-panel header p, .business-case-count { color: var(--business-muted); font-size: 13px; }
+.business-kpis dd { margin: 6px 0; font-size: clamp(25px,3.2vw,38px); line-height: 1.15; font-weight: 680; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+.business-kpis > .business-kpi-warn { background: #fff8f3; }
+.business-kpi-warn dd { color: #9b4531; }
+.business-charts { display: grid; grid-template-columns: minmax(240px,.8fr) minmax(0,1.2fr); gap: 16px; margin-bottom: 16px; }
+.business-panel header { display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+.business-panel h2 { margin: 0; font-size: 16px; }
+.business-panel header p { margin: 4px 0 0; }
+.business-rank, .business-case-list { list-style: none; margin: 0; padding: 0; }
+.business-rank button { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 4px 12px; width: 100%; padding: 6px 8px; min-height: 44px; text-align: left; border: 0; border-radius: 7px; background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+.business-rank button:hover, .business-rank button[aria-pressed="true"], .business-case:hover { background: #f1f5fc; }
+.business-rank strong { font-variant-numeric: tabular-nums; }
+.business-meter { grid-column: 1 / -1; display: block; background: #edf1f8; border-radius: 4px; height: 5px; overflow: hidden; }
+.business-meter > span { display: block; height: 100%; background: #5772bf; border-radius: inherit; }
+.business-legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--business-muted); }
+.business-legend span::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 2px; background: var(--business-red); }
+.business-legend span + span::before { background: var(--business-amber); }
+.business-chart-scroll { overflow-x: auto; }
+.business-trend { display: flex; min-width: 238px; gap: 4px; padding-top: 28px; }
+.business-day { flex: 1 0 10px; display: grid; grid-template-rows: 146px 23px; text-align: center; min-width: 10px; }
+.business-day small { white-space: nowrap; padding-top: 5px; color: var(--business-muted); font-size: 10px; }
+.business-stack { position: relative; display: flex; align-items: center; justify-content: end; flex-direction: column; border-bottom: 1px solid #cfd8e6; }
+.business-stack span { display: block; width: min(70%,24px); background: var(--business-amber); }
+.business-stack span + span { background: var(--business-red); }
+.business-stack b { position: absolute; align-self: center; font-size: 11px; color: #465571; padding-bottom: 3px; }
+.business-empty { margin: 16px 0; font-size: 14px; color: var(--business-muted); }
+.business-case-count { margin: 0 0 8px; }
+.business-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.business-filters select { min-height: 40px; max-width: 100%; font-size: 13px; }
+.business-case-list li { border-top: 1px solid #edf0f5; }
+.business-case { position: relative; display: grid; justify-items: start; width: 100%; padding: 10px 32px 10px 10px; gap: 5px; border: 0; background: transparent; color: inherit; border-radius: 8px; cursor: pointer; text-align: left; font: inherit; }
+.business-case-arrow { position: absolute; right: 10px; top: calc(50% - 8px); color: #475d94; }
+.business-row-meta, .business-tags { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; font-size: 12px; color: #57647a; }
+.business-status, .business-tags > span { padding: 2px 7px; background: #eef2f9; border-radius: 5px; font-weight: 550; }
+.business-status.misunderstood { color: #922e33; background: #ffeded; }
+.business-status.partial { color: #8f4620; background: #fff2e6; }
+.business-status.fulfilled { color: #21614d; background: #e7f5ed; }
+.business-case-reason { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; }
+.business-pages { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 10px; font-size: 13px; }
+.business-detail { display: grid; gap: 12px; }
+.business-detail section { padding: 12px; background: #f5f7fb; border-radius: 8px; }
+.business-detail h3 { margin: 0 0 6px; font-size: 14px; }
+.business-detail p { margin: 0; line-height: 1.6; }
+.business-detail .business-tags { margin-top: 8px; }
+.business-verbatim { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 22rem; overflow: auto; font-size: 14px; }
+@media (max-width: 900px) { .business-charts { grid-template-columns: 1fr; } }
+@media (max-width: 680px) {
+  .business-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .business-kpis > div, .business-panel { padding: 13px; }
+  .business-kpis small { font-size: 12px; }
+  .business-day { min-width: 14px; }
+  .business-range button { min-height: 40px; }
+  .business-dashboard .section-head { margin-bottom: 14px; }
+}
