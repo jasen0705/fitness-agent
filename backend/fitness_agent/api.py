@@ -145,10 +145,16 @@ def create_app(settings: Settings | None = None, *, run_workers=True, frontend_d
 
     @asynccontextmanager
     async def lifespan(app):
-        """仅恢复检索任务；历史视频作业不再启动或重试。"""
+        """恢复检索状态，独立业务评审随服务启动和停机。"""
         retrieval_jobs.recover()
-        yield
-        retrieval_jobs.executor.shutdown(wait=False, cancel_futures=True)
+        if business_reviews:
+            business_reviews.start()
+        try:
+            yield
+        finally:
+            if business_reviews:
+                business_reviews.close()
+            retrieval_jobs.executor.shutdown(wait=False, cancel_futures=True)
 
     app = FastAPI(title="练记 · 健身对话 Agent", version="0.2.0", lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)
@@ -184,9 +190,11 @@ def create_app(settings: Settings | None = None, *, run_workers=True, frontend_d
     register_personal_training(app, db)
     register_external_records(app, db)
     register_xunji_templates(app, db)
+    from .business_review import BusinessReviewWorker
     from .observability import ObservationStore, code_version, register_observability
 
-    observation_store = ObservationStore(db)
+    business_reviews = BusinessReviewWorker(db, settings) if run_workers and settings.business_review_enabled else None
+    observation_store = ObservationStore(db, business_review_enabled=business_reviews is not None)
     register_observability(app, observation_store)
     register_conversation(app, db, settings, observation_store, code_version(), observation_environment)
     register_reference(app, db)

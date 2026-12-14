@@ -19,6 +19,7 @@ import httpx
 from fastapi import HTTPException, Response
 from pydantic import Field
 
+from .business_review import FAILED_OUTCOMES, GRADED_OUTCOMES
 from .db import encode, now
 from .models import StrictModel
 
@@ -243,9 +244,10 @@ class BrowserTiming(StrictModel):
 class ObservationStore:
     """运行摘要按时间索引，调用链按编号读取，既有业务 DB 保留短事务。"""
 
-    def __init__(self, db):
-        """运行详情与客户端计时最多各写一次，复用同一个 SQLite 文件。"""
+    def __init__(self, db, *, business_review_enabled=False):
+        """运行详情、客户端计时和独立业务评审共用 SQLite。"""
         self.db = db
+        self.business_review_enabled = business_review_enabled
         with db.connect() as conn:
             conn.executescript("""
                 CREATE TABLE IF NOT EXISTS agent_observations (
@@ -255,6 +257,11 @@ class ObservationStore:
                 );
                 CREATE INDEX IF NOT EXISTS agent_observations_time ON agent_observations(started_at);
                 CREATE INDEX IF NOT EXISTS agent_observations_turn ON agent_observations(turn_id,started_at);
+                CREATE TABLE IF NOT EXISTS agent_business_reviews (
+                    trace_id TEXT PRIMARY KEY, status TEXT NOT NULL, result TEXT, updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS agent_business_reviews_waiting
+                    ON agent_business_reviews(updated_at) WHERE status='queued';
             """)
 
     @contextmanager
@@ -273,7 +280,11 @@ class ObservationStore:
             conn.execute("INSERT INTO agent_observations VALUES (?,?,?,?,?,?,?,?,?,NULL)",
                          (run.trace_id, run.turn_id, run.started_at, run.version, run.environment,
                           run.mode, encode(summary), encode(run.spans), encode(run.sse_snapshot())))
+            if self.business_review_enabled and run.mode == "real_execution" and summary["status"] == "completed":
+                conn.execute("INSERT INTO agent_business_reviews VALUES (?,'queued',NULL,?)", (run.trace_id, now()))
             cutoff = (datetime.now(UTC) - timedelta(days=RETENTION_DAYS)).isoformat()
+            conn.execute("DELETE FROM agent_business_reviews WHERE trace_id IN "
+                         "(SELECT trace_id FROM agent_observations WHERE started_at<?)", (cutoff,))
             conn.execute("DELETE FROM agent_observations WHERE started_at < ?", (cutoff,))
 
     def update_sse(self, run):
@@ -295,23 +306,29 @@ class ObservationStore:
     @staticmethod
     def project(row):
         """仅返回结构化诊断字段，日常图表不读取调用链和会话正文。"""
-        return {key: json.loads(row[key]) if key in {"summary", "spans", "sse", "browser"} and row[key] else row[key]
-                for key in row.keys()}
+        result = {key: json.loads(row[key]) if key in {"summary", "spans", "sse", "browser"} and row[key] else row[key]
+                  for key in row.keys() if not key.startswith("review_")}
+        status, review = row["review_status"], row["review_result"]
+        result["business_review"] = ({"status": status, **(json.loads(review) if review else {})} if status else None)
+        return result
 
     def read(self, key, *, by_turn=False):
         """查单条链路或该对话轮最新的一次执行，始终绑定当前工作区的数据库。"""
         field = "turn_id" if by_turn else "trace_id"
         with self.db.connect() as conn:
-            row = conn.execute(f"SELECT * FROM agent_observations WHERE {field}=? ORDER BY started_at DESC LIMIT 1",
-                               (key,)).fetchone()
+            row = conn.execute(f"""SELECT a.*,j.status AS review_status,j.result AS review_result
+                FROM agent_observations a LEFT JOIN agent_business_reviews j ON j.trace_id=a.trace_id
+                WHERE a.{field}=? ORDER BY a.started_at DESC LIMIT 1""", (key,)).fetchone()
         return self.project(row) if row else None
 
     def window(self, hours):
         """只读取指定窗口的窄摘要，保存的旧会话正文不参与实时统计。"""
         cutoff = (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
         with self.db.connect() as conn:
-            rows = conn.execute("""SELECT trace_id,turn_id,started_at,version,environment,mode,summary,sse,browser
-                 FROM agent_observations WHERE started_at>=? ORDER BY started_at DESC""", (cutoff,)).fetchall()
+            rows = conn.execute("""SELECT a.trace_id,a.turn_id,a.started_at,a.version,a.environment,a.mode,a.summary,a.sse,a.browser,
+                 j.status AS review_status,j.result AS review_result
+                 FROM agent_observations a LEFT JOIN agent_business_reviews j ON j.trace_id=a.trace_id
+                 WHERE a.started_at>=? ORDER BY a.started_at DESC""", (cutoff,)).fetchall()
         return [self.project(row) for row in rows]
 
 
@@ -342,7 +359,12 @@ def dashboard(rows, environment, mode, version, model):
         values = [row["usage"][field] for row in samples if row["usage"][field] is not None]
         totals[field] = sum(values) if values else None
     totals["cost"] = round(totals["cost"], 8) if totals["cost"] is not None else None
+    review_status = lambda row: (row.get("business_review") or {}).get("status", "ungraded")
+    quality = Counter(review_status(row) for row in selected if row["summary"]["status"] == "completed")
+    quality_failures = [row for row in selected if review_status(row) in FAILED_OUTCOMES]
     return {"count": len(samples), "outcomes": Counter(row["status"] for row in samples),
+            "business_quality": {"outcomes": quality, "graded": sum(quality[k] for k in GRADED_OUTCOMES),
+                                 "failed": len(quality_failures)}, "business_failures": quality_failures[:30],
             "totals": totals, "errors": dict(errors.most_common()), "options": options,
             "latency": {"total": percentiles(row["duration_ms"] for row in samples),
                 "upstream_first": percentiles(ms for row in samples for ms in row["upstream_first_ms"]),

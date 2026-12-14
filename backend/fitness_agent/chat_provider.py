@@ -67,9 +67,10 @@ def validate_video_json(content, schema):
 class ChatProvider:
     """兼容百炼与 DeepSeek 的消息、工具及思考字段，不向界面输出内部推理。"""
 
-    def __init__(self, settings, db, client=None):
+    def __init__(self, settings, db, client=None, *, billing_kind="conversation"):
         """独立模型或端点必须明确填写价格；跨服务不复用视频密钥。"""
         self.settings, self.db = settings, db
+        self.billing_kind = billing_kind
         self.model = settings.chat_model or settings.vision_model
         self.base = settings.chat_api_base_url or settings.api_base_url
         same_host = urlparse(self.base).netloc == urlparse(settings.api_base_url).netloc
@@ -199,11 +200,12 @@ class ChatProvider:
                 raise OutputLimitError("对话回复达到长度上限，请拆分问题后重试")
         input_bound = len(json.dumps(payload, ensure_ascii=False).encode())
         estimate = (input_bound * input_rate + payload["max_tokens"] * output_rate) / 1_000_000
-        billing_key = cache_key + ":" + uuid.uuid4().hex
+        prefix = "business-review:" if self.billing_kind == "business_review" else ""
+        billing_key = prefix + cache_key + ":" + uuid.uuid4().hex
         if self.db.reserve_cost(billing_key, estimate) is False:
             raise ProviderError("对话请求费用已经预留，已阻止重复付费调用")
         tokens = {}
-        usage = {"kind": "conversation", "model": payload["model"], "estimated": True}
+        usage = {"kind": self.billing_kind, "model": payload["model"], "estimated": True}
         try:
             with span("upstream", "chat_completion", model=payload["model"]):
                 if self.on_text_delta:

@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     chat_max_calls: int = Field(default=12, ge=3, le=20)
     chat_context_budget_tokens: int = Field(default=64000, ge=16384, le=262144)
     chat_review_enabled: bool = True
+    business_review_enabled: bool = False
     chat_review_mode: Literal['always', 'high_risk', 'off'] = 'high_risk'
     chat_optimistic_stream: bool = True
     chat_review_model: str | None = None

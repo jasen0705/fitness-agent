@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { api } from './api';
 import { ErrorBox, Loading, SectionHead, useResource } from './ui';
@@ -11,9 +11,10 @@ type Summary = {
   upstream_requests: number; cache_hits: number; settlements: number; cost_estimated: number;
   usage: Usage; upstream_max_gap_ms: number | null; truncated: boolean;
 };
+type BusinessReview = { status: string; reason?: string; issues?: string[]; model?: string; version?: string };
 type RunSummary = {
   trace_id: string; turn_id: string; started_at: string; version: string; environment: string; mode: string;
-  summary: Summary; sse: Timing; browser: Timing | null;
+  summary: Summary; sse: Timing; browser: Timing | null; business_review: BusinessReview | null;
 };
 type Span = {
   span_id: string; parent_span_id: string | null; name: string; kind: string; agent: string | null;
@@ -27,11 +28,21 @@ type Overview = {
   count: number; outcomes: Record<string, number>; errors: Record<string, number>;
   options: Record<Filter, string[]>; latency: Record<string, Percentiles>;
   totals: Usage & Pick<Summary, 'provider_calls' | 'upstream_requests' | 'cache_hits' | 'settlements' | 'cost_estimated'>;
-  recent: RunSummary[]; attention: RunSummary[]; slow: RunSummary[];
+  recent: RunSummary[]; attention: RunSummary[]; slow: RunSummary[]; business_failures: RunSummary[];
+  business_quality: { outcomes: Record<string, number>; graded: number; failed: number };
 };
 
 const outcomes: Record<string, string> = {
   completed: '完成', degraded: '降级返回', failed: '失败', interrupted: '中断', ok: '完成', error: '失败',
+};
+const businessLabels: Record<string, string> = {
+  fulfilled: '已达成', needs_clarification: '合理追问', partial: '部分完成', misunderstood: '答偏或未执行',
+  blocked_by_tool: '工具受阻已说明', insufficient_evidence: '证据不足', unavailable: '评审未完成', budget_blocked: '预算拦截',
+  ungraded: '未评审', queued: '待评审', running: '评审中',
+};
+const businessIssues: Record<string, string> = {
+  off_topic: '答非所问', context_mismatch: '前文衔接错误', missing_intent: '遗漏意图',
+  missing_write: '缺少写入回执', unsupported_claim: '结论缺少依据', numeric_mismatch: '数值不一致',
 };
 const labels: Record<string, string> = {
   agent_turn: '整轮执行', coordinator: '主 Agent', specialist: '专业子 Agent', generation: '生成',
@@ -84,6 +95,12 @@ export function RunTrace({ trace }: { trace: Trace }) {
       <div><dt>服务端首字</dt><dd>{displayMs(trace.sse.first_ms)}</dd></div>
       <div><dt>浏览器首字</dt><dd>{displayMs(trace.browser?.first_ms)}</dd></div>
     </dl>
+    <div className="observation-business-detail">
+      <strong>业务评审 · {businessLabels[trace.business_review?.status || 'ungraded']}</strong>
+      {trace.business_review?.reason && <p>{trace.business_review.reason}</p>}
+      {!!trace.business_review?.issues?.length && <small>{trace.business_review.issues.map(issue => businessIssues[issue] || issue).join(' · ')}</small>}
+      {trace.business_review?.model && <p className="fine-print">{trace.business_review.model} · {trace.business_review.version}</p>}
+    </div>
     {branch(null)}
     {summary.truncated && <p className="fine-print">详细跨度已截取，完整事件可按链路编号查日志。</p>}
   </div>;
@@ -112,10 +129,18 @@ export default function ObservabilityPage() {
   const [hours, setHours] = useState('24');
   const [filters, setFilters] = useState<Record<Filter, string>>({ environment: '', mode: 'real_execution', version: '', model: '' });
   const [selection, setSelection] = useState('');
-  const [list, setList] = useState<'recent' | 'attention' | 'slow'>('recent');
+  const [list, setList] = useState<'recent' | 'attention' | 'slow' | 'business_failures'>('recent');
   const query = new URLSearchParams({ hours, ...filters }).toString();
   const resource = useResource<Overview>(() => api(`/observability/summary?${query}`), query);
   const data = resource.data;
+  const business = data?.business_quality;
+  const pending = (business?.outcomes.queued || 0) + (business?.outcomes.running || 0);
+  useEffect(() => {
+    // 等待当前窗口的评审结果，空闲时停止刷新。
+    if (!pending) return;
+    const timer = setInterval(resource.reload, 4000);
+    return () => clearInterval(timer);
+  }, [pending, query]);
   const options: Array<[Filter, string]> = [['environment', '环境'], ['mode', '流量'], ['version', '版本'], ['model', '涉及模型']];
   const failed = (data?.outcomes.failed || 0) + (data?.outcomes.interrupted || 0);
   const source = data?.[list];
@@ -138,6 +163,11 @@ export default function ObservabilityPage() {
         <div><span>上游模型请求</span><strong>{data.totals.upstream_requests}</strong><small>Provider {data.totals.provider_calls} 次 · 缓存 {data.totals.cache_hits} 次</small></div>
         <div><span>账本费用</span><strong>{displayCost(data.totals.cost)}</strong><small>{data.totals.settlements} 笔结算 · {data.totals.cost_estimated} 笔按预估</small></div>
       </div>
+      {business && <section className="observation-panel observation-business-detail">
+        <h3>业务评审</h3>
+        <p><strong>{business.failed} 轮业务未完全达成</strong> / {business.graded} 轮有效评审</p>
+        <p className="fine-print">{Object.entries(business.outcomes).map(([status,count]) => `${businessLabels[status] || status} ${count}`).join(' · ') || '暂无评审样本'}</p>
+      </section>}
       <section className="observation-panel"><h3>耗时分位数</h3>
         <div className="observation-table-wrap"><table><thead><tr><th scope="col">阶段</th><th scope="col">P50</th><th scope="col">P95</th><th scope="col">样本</th></tr></thead>
           <tbody>{Object.entries(data.latency).map(([key, value]) => <tr key={key}><th scope="row">{latencyLabels[key]}</th>
@@ -148,13 +178,14 @@ export default function ObservabilityPage() {
       <section className="observation-panel">
         <div className="observation-list-heading"><h3>请求列表</h3>
           <select aria-label="请求列表筛选" value={list} onChange={event => setList(event.target.value as typeof list)}>
-            <option value="recent">最近运行</option><option value="attention">异常运行</option><option value="slow">耗时最长</option>
+            <option value="recent">最近运行</option><option value="attention">执行异常</option><option value="business_failures">业务失败或部分完成</option><option value="slow">耗时最长</option>
           </select></div>
         {!!Object.keys(data.errors).length && <p className="fine-print">异常按受影响轮次计数，同轮可有多种原因。{Object.entries(data.errors).map(([code, count]) => ` ${displayError(code)} ${count} 轮`).join(' · ')}</p>}
         {!source?.length ? <p className="muted">当前范围没有观测记录。</p> : <div className="observation-table-wrap"><table>
-          <thead><tr><th scope="col">时间</th><th scope="col">结果</th><th scope="col">耗时</th><th scope="col">上游请求</th><th scope="col">诊断</th></tr></thead>
+          <thead><tr><th scope="col">时间</th><th scope="col">执行结果</th><th scope="col">业务评审</th><th scope="col">耗时</th><th scope="col">上游请求</th><th scope="col">诊断</th></tr></thead>
           <tbody>{source.map(row => <tr key={row.trace_id}><td>{new Date(row.started_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })}</td>
             <td>{outcomes[row.summary.status] || row.summary.status}{row.summary.errors.length > 0 && <small>{row.summary.errors.map(displayError).join(' · ')}</small>}</td>
+            <td>{businessLabels[row.business_review?.status || 'ungraded']}</td>
             <td>{displayMs(row.summary.duration_ms)}</td><td>{row.summary.upstream_requests}</td>
             <td><button type="button" className="text-button" aria-pressed={selection === row.trace_id} onClick={() => setSelection(row.trace_id)}>查看调用链</button></td></tr>)}</tbody>
         </table></div>}
