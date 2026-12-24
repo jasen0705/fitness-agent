@@ -260,6 +260,10 @@ def register_engineering(app, db, settings):
     from .chat_threads import validate_thread
     from .retrieval import EvidenceRead, read_evidence, search_evidence
 
+    from .real_cases import register_real_cases
+    from .business_dashboard import cases
+    register_real_cases(app, db, settings, business_cases=cases)
+
     @app.get('/api/runs/{turn_id}')
     def detail(turn_id: str):
         """只读当前身份已保存运行，不续接、不确认、也不写实际记录。"""

@@ -1,0 +1,43 @@
+.rc-form,.rc-library,.rc-answer,.rc-trace { color:#242d40; font-size:14px; line-height:1.6; overflow-wrap:anywhere }
+.rc-form { padding:15px; margin:14px 0 18px; border:1px solid #e2e6ed; background:#f8f9fc; border-radius:14px }
+.rc-head,.rc-head span,.rc-actions,.rc-library header,.rc-tabs,.rc-library footer { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.rc-head,.rc-library header { justify-content:space-between }
+.rc-head span,.rc-auto,.rc-actions span,.rc-form label { font-size:12px; color:#59657a }
+.rc-auto { margin:8px 0 }
+.rc-auto summary,.rc-trace summary { cursor:pointer }
+.rc-options { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px }
+.rc-form button,.rc-library button { display:inline-flex; justify-content:center; align-items:center; gap:6px; min-height:44px; border:1px solid #dce1eb; border-radius:10px; background:white; padding:6px 10px; color:#475267; font:inherit; font-size:13px; cursor:pointer }
+.rc-form button:disabled,.rc-library button:disabled { opacity:.55; cursor:default }
+.rc-form .rc-good[aria-pressed=true],.rc-tag.rc-good { background:#e1f5ec; color:#11694e; border-color:#59aa92 }
+.rc-form .rc-bad[aria-pressed=true],.rc-tag.rc-bad,.rc-actions .rc-bad { background:#fff0eb; color:#aa3e21; border-color:#db896f }
+.rc-form label { display:block; margin-top:12px }
+.rc-form textarea { display:block; width:100%; resize:vertical; padding:10px; margin-top:5px; font:inherit; font-size:14px; color:#25334b; background:#fff; border:1px solid #dce1eb; border-radius:9px }
+.rc-actions { justify-content:flex-end; margin-top:12px }
+.rc-actions .rc-save,.rc-tabs [aria-pressed=true] { color:white; background:#4056bf; border-color:#4056bf }
+.rc-library { max-width:1120px; margin:0 auto; padding:12px 0 40px }
+.rc-library header>div { flex:1 }
+.rc-library h2 { margin:0; font-size:23px }
+.rc-library p,.rc-preview small,.rc-row time { margin:5px 0; color:#66738a; font-size:13px }
+.rc-tabs { margin:22px 0 14px }
+.rc-library .rc-row { display:grid; width:100%; grid-template-columns:92px 1fr auto 20px; gap:14px; text-align:left; border:0; border-bottom:1px solid #e4e8ef; border-radius:0; padding:16px 10px }
+.rc-library .rc-row:hover { background:#f7f9fe }
+.rc-tag { font-size:12px; font-weight:600; border-radius:6px; padding:4px 7px; text-align:center }
+.rc-preview { min-width:0 }
+.rc-preview>* { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.rc-preview strong { font-size:15px; color:#27344c }
+.rc-row time { font-variant-numeric:tabular-nums }
+.rc-library .rc-empty { padding:48px 18px; text-align:center; border:1px dashed #d8dfea; border-radius:14px }
+.rc-library footer { justify-content:center; margin:20px 0 }
+.rc-answer p { margin:4px 0 18px; white-space:pre-wrap }
+.rc-answer h3 { font-size:13px; color:#62708a; margin:0 }
+.rc-trace>summary { padding:12px 0; color:#4056bf }
+@media(max-width:640px){
+  .rc-options button,.rc-tabs button { padding:5px; font-size:12px }
+  .rc-tabs { gap:5px }
+  .rc-form textarea { font-size:16px }
+  .rc-library .rc-row { grid-template-columns:86px 1fr 18px; gap:8px; padding:14px 0 }
+  .rc-preview { grid-column:1/-1; grid-row:2 }
+  .rc-row time { text-align:right; font-size:12px }
+  .evaluation-sections { flex-wrap:nowrap; overflow-x:auto; gap:12px }
+  .evaluation-sections button { white-space:nowrap; flex-shrink:0; font-size:13px; min-height:44px }
+}

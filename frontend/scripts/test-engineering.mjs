@@ -98,7 +98,7 @@ state.length = 0; cursor = 0;
 const postedBodies = [];
 const api = { api: async path => { calls.push(path); return data; }, post: async (path, body) => { calls.push(path); postedBodies.push(body); return postResponse; } };
 const observationPage = load('ObservabilityPage.tsx', { react, './api': api, './ui': ui });
-const inspector = load('RunInspector.tsx', { react, './api': api, './ui': ui, './ObservabilityPage': observationPage });
+const inspector = load('RunInspector.tsx', { './ReplyReview': { ReplyReview: () => null }, react, './api': api, './ui': ui, './ObservabilityPage': observationPage });
 const event = { ordinal: 1, agent: 'training', tool: 'get_history', success: false, summary: '读取实际历史', arguments: {}, duration_ms: null, error: '来源版本已变化' };
 let output = inspector.EventSequence({ events: [event] });
 assert.match(text(output), /阻断.*来源版本已变化/s);
@@ -184,3 +184,31 @@ nodes(plansView).find(node=>node.type==='button'&&text(node)==='手动编排个�
 plansView=plansPage.PlansPage({onOpen(){}});
 assert.ok(nodes(plansView).some(node=>node.type===plansUi.Modal&&node.props.title==='手动编排个人方案'));
 console.log('工程工作台：对话入口映射、历史数据兼容、未知观测、真实耗时、阻断原因、报告只读与显式离线执行通过。');
+
+// 同一条自动通过的回答允许独立判差，前端只提交标注和版本。
+const submissions = [];
+state.length=0;
+const sample = { request:'合成问题', answer:'合成答复', automatic:{status:'fulfilled'}, review:null };
+const reviewUi = { ...ui, useResource:()=>({data:sample, setData:next=>Object.assign(sample,next)}) };
+const feedback = load('ReplyReview.tsx',{react, './ui':reviewUi, './api':{
+  put:async(path,body)=>{ submissions.push({path,body}); return {...body,revision:'saved'}; }
+}});
+function reviewForm(){
+  // 复用真实表单组件，按用户操作依次重新渲染。
+  cursor=0;
+  return feedback.ReplyReview({turnId:'sample-run',showConversation:true});
+}
+function clickReview(name){
+  // 由按钮文本定位，确保真实交互能触发状态变化。
+  nodes(reviewForm()).find(node=>node.type==='button' && text(node).trim()===name).props.onClick();
+}
+assert.match(text(reviewForm()),/合成问题.*合成答复/);
+clickReview('Bad Case');
+nodes(reviewForm()).find(node=>node.type==='textarea').props.onChange({target:{value:'漏记'}});
+assert.equal(submissions.length,0);
+clickReview('保存到真实案例');
+await new Promise(setImmediate);
+assert.deepEqual(JSON.parse(JSON.stringify(submissions)),[{path:'/runs/sample-run/review',body:{label:'bad',revision:null,comment:'漏记'}}]);
+assert.match(text(reviewForm()),/已收录/);
+assert.equal(sample.automatic.status,'fulfilled');
+assert.equal(nav.navigationOwner('realCases'),'evaluations');

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
+import { ReplyReview } from './ReplyReview';
 import { api } from './api';
 import { ErrorBox, Loading, Modal, SectionHead, useResource } from './ui';
 import { businessIssues, businessLabels, TurnTrace } from './ObservabilityPage';
@@ -46,6 +47,7 @@ function CaseDetail({ id, onClose }: { id: string; onClose: () => void }) {
       </section>
       <section><h3>用户原话</h3><p className="business-verbatim">{item.request || '这轮没有保存文字输入。'}</p></section>
       <section><h3>Agent 最终回复</h3><p className="business-verbatim">{item.answer || '这轮没有保存文字回复。'}</p></section>
+      <ReplyReview key={id} turnId={id}/>
       {item.trace_id && <TurnTrace turnId={item.turn_id} status="completed"/>}
     </div>}
   </Modal>;

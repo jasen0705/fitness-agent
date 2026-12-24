@@ -1,3 +1,4 @@
+import { ReplyReview } from './ReplyReview';
 import { useEffect } from 'react';
 import { api } from './api';
 import { TurnTrace } from './ObservabilityPage';
@@ -19,7 +20,7 @@ export function EventSequence({ events }: { events: RunEvent[] }) {
     </div></li>)}</ol>;
 }
 
-export default function RunInspector({ turnId, status }: { turnId: string; status: string }) {
+export default function RunInspector({ turnId, status, hideReview }: { turnId: string; status: string; hideReview?: boolean }) {
   // 父组件按请求编号重新挂载；切换历史时旧请求无法把数据写入新详情。
   const resource = useResource<RunDetail>(() => api(`/runs/${encodeURIComponent(turnId)}`), `${turnId}:${status}`);
   useEffect(() => {
@@ -30,6 +31,7 @@ export default function RunInspector({ turnId, status }: { turnId: string; statu
   const data = resource.data;
   return <aside className="run-inspector" aria-label="本次运行详情"><header><span className="eyebrow">RUN INSPECTOR</span><h2>本次运行</h2><span className="tag quiet">查看已保存记录</span></header><ErrorBox error={resource.error}/>
     {!data ? <p className="muted">{resource.error ? '无法读取本次运行。' : '读取运行详情…'}</p> : <>
+      {!hideReview && data.mode === 'real_execution' && data.status === 'completed' && <ReplyReview key={turnId} turnId={turnId}/>}
       <dl className="run-identity"><div><dt>请求</dt><dd>{data.id}</dd></div><div><dt>上下文</dt><dd>{data.session_id ? `训练 ${data.session_id}` : `对话 ${data.thread_id || 'legacy'}`}</dd></div><div><dt>状态</dt><dd>{statusLabel[data.status] || data.status}</dd></div><div><dt>执行模式</dt><dd>{data.mode === 'scripted_offline' ? '离线脚本 · 真实运行器' : data.mode === 'synthetic_saved' ? '合成保存记录' : data.mode === 'real_execution' ? '真实执行' : '未采集'}</dd></div><div><dt>运行时</dt><dd>{data.runtime_version || '未采集'}</dd></div></dl>
       <ErrorBox error={data.error}/><div className="run-counts">{Object.entries(data.usage).map(([key, value]) => <div key={key}><strong>{value ?? '—'}</strong><span>{{ model_calls: '对话模型方法调用', tool_calls: '工具调用', delegations: '委派' }[key]}</span></div>)}</div>
       <h3>执行事件 <small>{data.event_count == null ? '未采集' : `${data.event_count} 项`}</small></h3>
