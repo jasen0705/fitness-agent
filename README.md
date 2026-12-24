@@ -11,22 +11,22 @@
 ### 1. Agent 对话工作台
 支持自然语言提问和单轮最多 10 张训练截图/语音输入，提供“沿用上次 / 训练分析 / 记录核对”快捷入口，右上角可展开单次运行的详情追踪。
 
-![Agent 对话工作台](docs/screenshots/chat.jpg)
+![Agent 对话工作台](docs/chat.jpg)
 
 ### 2. 训练 × 饮食一体看板
 整合月度/周视图的训练天数、实际组数、容量小计（kg·次）、饮食安排与当天热量目标，方便直接回看执行情况并快速补记训练或饮食。
 
-![训练与饮食一体看板](docs/screenshots/training-board.jpg)
+![训练与饮食一体看板](docs/training-board.jpg)
 
 ### 3. 饮食库
 维护常吃食物和固定餐食，支持 **Agent 导入** 和手动添加，保留份量口径、热量与宏量营养素信息，支持一键按份记一餐。
 
-![饮食库](docs/screenshots/food-library.jpg)
+![饮食库](docs/food-library.jpg)
 
 ### 4. 运行观测与评测
 集中记录模型请求次数、失败率、账本费用、业务评审结果，以及从上游流式输出、服务端 SSE 推送到浏览器首次渲染各阶段的 **P50 / P95 耗时分位数**。
 
-![运行观测与评测](docs/screenshots/observability.jpg)
+![运行观测与评测](docs/observability.jpg)
 
 ## 核心工程设计
 
