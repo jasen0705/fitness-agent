@@ -167,6 +167,13 @@ def test_evaluation_catalog_suites_and_actual_summary(workspace, monkeypatch):
     assert detail['metrics'] == {'passed': 1, 'failed': 1, 'unverified': 1, 'total': 3, 'pass_rate': 1/3}
     assert detail['configuration']['controls']['runtime_version'] is None
     assert client.get('/api/evaluations').json()[-1]['suite_id'] == 'knowledge'
+    context_suite = next(row for row in catalog if row['id'] == 'context')
+    context_job = client.post('/api/evaluations/offline', json={'suite_id': 'context'}).json()
+    assert context_job['scenario_count'] == context_suite['scenario_count'] == 8
+    command = calls[1]
+    assert command[command.index('--tool-mode')+1] == 'progressive'
+    assert [command[index+1] for index, value in enumerate(command) if value == '--scenario'] == [
+        row['id'] for row in context_suite['scenarios']]
     for body in ({'suite_id': 'arbitrary'}, {'suite_id': 'full', 'live': True}, {'scenarios': ['anything']}):
         assert client.post('/api/evaluations/offline', json=body).status_code == 422
     assert app.state.db.list('sets') == []

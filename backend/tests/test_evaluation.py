@@ -67,22 +67,99 @@ def test_critical_write_failure_cannot_be_overridden_by_judge():
     assert next(check for check in result["checks"] if check["id"] == "confirmation_boundary")["status"] == "failed"
 
 
-@pytest.mark.parametrize('tool_mode', ['full', 'progressive'])
-def test_long_history_evaluation_checks_actual_input_and_detects_regression(tmp_path, tool_mode):
-    """固定答案不能掩盖旧约束没进模型，机制通过也不能变成真实内容准确率。"""
+@pytest.fixture
+def context_cli():
+    """让机制测试走评测脚本和真实 Agent 入口。"""
     spec = importlib.util.spec_from_file_location('context_evaluation_cli', PROJECT_ROOT / 'scripts/evaluate_agent.py')
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    scenario = next(item for item in SCENARIOS if item.id == 'context.long_history')
-    provider = module.ScriptedProvider(module.scripted_responses(scenario.id), tool_mode=tool_mode)
-    turns, observations = module.run_scenario(scenario, tmp_path / tool_mode, provider)
+    return module
+
+
+@pytest.mark.parametrize('scenario_id,check_id,observation', [
+    ('context.long_history', 'early_constraint_retained', 'constraint_in_input'),
+    ('context.topic_isolation', 'other_turns_excluded', 'other_turns_absent'),
+    ('context.private_projection', 'private_details_excluded', 'private_absent'),
+    ('context.tool_pairs', 'model_input_tool_pairs', 'paired'),
+    ('context.stale_refresh', 'refreshed_result_seen', 'fresh_present'),
+])
+def test_context_evaluation_checks_actual_input_and_detects_regression(tmp_path, context_cli, scenario_id, check_id, observation):
+    """每类机制使用实际模型入口的观测，固定答案及 Judge 通过不能覆盖机制失败。"""
+    scenario = next(item for item in SCENARIOS if item.id == scenario_id)
+    provider = context_cli.ScriptedProvider(context_cli.scripted_responses(scenario.id), tool_mode='progressive')
+    turns, observations = context_cli.run_scenario(scenario, tmp_path, provider)
     result = evaluate_run(scenario, turns, observations)
     assert result['deterministic_status'] == 'passed', result['checks']
     assert result['content_review']['status'] == result['status'] == 'unverified'
     assert not observations['protected_entities_changed']
-    observations['context_probe']['constraint_in_input'] = False
+    assert observations['context_probe']['calls'] > 0
+    observations['context_probe'][observation] = False
     broken = evaluate_run(scenario, turns, observations, verified_judge)
     assert broken['status'] == broken['deterministic_status'] == 'failed'
+    assert next(row for row in broken['checks'] if row['id'] == check_id)['status'] == 'failed'
+
+
+def test_full_context_catalog_can_keep_older_constraint_with_more_budget(tmp_path, context_cli):
+    """扩大预算后全量工具模式也能保留约束，评测不把模式本身判为失败。"""
+    scenario = next(item for item in SCENARIOS if item.id == 'context.long_history')
+    provider = context_cli.ScriptedProvider(context_cli.scripted_responses(scenario.id), tool_mode='full')
+    provider.settings = provider.settings.model_copy(update={'chat_context_budget_tokens': 128000})
+    turns, observations = context_cli.run_scenario(scenario, tmp_path, provider)
+    assert evaluate_run(scenario, turns, observations)['deterministic_status'] == 'passed'
+
+
+@pytest.fixture
+def run_context_case(tmp_path, context_cli):
+    """先确认真实执行链命中目标，再让各用例单独破坏证据。"""
+    def run(identity):
+        """运行场景的隔离数据库和离线模型，返回可注入回归的轨迹与探针。"""
+        scenario = next(item for item in SCENARIOS if item.id == identity)
+        provider = context_cli.ScriptedProvider(context_cli.scripted_responses(identity),
+            review=scenario.review_failure, tool_mode='progressive')
+        turns, observations = context_cli.run_scenario(scenario, tmp_path, provider)
+        result = evaluate_run(scenario, turns, observations)
+        assert result['deterministic_status'] == 'passed', result['checks']
+        return turns, observations
+
+    return run
+
+
+def test_context_runtime_trim_requires_runtime_omitted(run_context_case):
+    """只有输入里少了文字，还不足以证明运行时实际执行了旧轮裁剪。"""
+    identity = 'context.runtime_trim'
+    turns, observations = run_context_case(identity)
+    turns[0]['card']['context_manifest']['runtime_omitted_turn_ids'] = []
+    assert evaluate_run(identity, turns, observations)['deterministic_status'] == 'failed'
+
+
+@pytest.mark.parametrize('missing', ['trace', 'tools_empty'])
+def test_context_budget_finalize_requires_trace_and_no_tools(run_context_case, missing):
+    """真实收尾轨迹和实际调用的空工具列表，缺少任一项都必须失败。"""
+    identity = 'context.budget_finalize'
+    turns, observations = run_context_case(identity)
+    if missing == 'trace':
+        turns[0]['steps'] = [row for row in turns[0]['steps'] if row.get('tool') != 'context_finalize']
+    else:
+        observations['context_probe']['finalized_without_tools'] = False
+    assert evaluate_run(identity, turns, observations)['deterministic_status'] == 'failed'
+
+
+@pytest.mark.parametrize('missing', ['unverified', 'review_input', 'over_budget', 'blocked_dispatch'])
+def test_context_review_budget_fail_closed(run_context_case, missing):
+    """复查预算拦截须留下超额估算，且不能调模型或发布成已核验。"""
+    identity = 'context.review_budget'
+    turns, observations = run_context_case(identity)
+    card = turns[0]['card']
+    entries = card['context_manifest']['model_inputs']
+    if missing == 'unverified':
+        card['quality']['status'] = 'passed'
+    elif missing == 'review_input':
+        entries[:] = [row for row in entries if row.get('agent') != 'reviewer']
+    elif missing == 'over_budget':
+        next(row for row in entries if row.get('agent') == 'reviewer')['estimated_tokens'] = 1000
+    else:
+        observations['context_probe']['review_attempted'] = False
+    assert evaluate_run(identity, turns, observations)['deterministic_status'] == 'failed'
 
 
 @pytest.mark.parametrize("verdict", [{"status": "passed"}, {"status": "maybe", "issues": []}, None,
