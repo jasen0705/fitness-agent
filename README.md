@@ -1,88 +1,95 @@
-# 练记 PWA
+# 练记（fitness agent）
 
-个人自用的 iPhone 主屏幕健身助手，采用 A 版训练与饮食一体看板。前端连接 Vercel，后端使用独立 Python 服务和持久磁盘，支持容器或 Ubuntu systemd 部署。
+一个个人自用的健身与饮食管理 Agent 应用。用户可以直接上传训练截图，或用自然语言记录、修改训练和饮食，系统结合历史记录给出下一次训练建议与饮食安排，并在看板里回看执行情况。
 
-## 当前部署状态
+线上前端采用 PWA 形态（React + Vercel），可以添加到 iPhone 主屏幕日常使用；后端是独立的 FastAPI + LangGraph Agent 服务，数据持久化在云主机的 SQLite 中，脱离电脑也能持续运行。
 
-入口：https://lianji-pwa.vercel.app 。**Vercel 前端已通过用户已有 ngrok 免费开发域名接通华为云上海后端，服务独立于电脑运行。**首次从个人私密链接打开，设备自动记住登录，无需输入访问码；普通网址不会向未登录设备开放数据。浏览器已验证 5.53MB 合成长图上传、缩略图、可编辑输入框和逐段 SSE；正式后端配置读取与鉴权通过。没有调用付费模型，也没有迁移个人历史；iPhone 真机仍待用户验收。详见 [部署记录](docs/pwa-deployment.md)。
+> **体验说明**：线上入口（https://lianji-pwa.vercel.app）连接的是个人私有数据和自费模型额度，默认开启设备鉴权，**暂不开放免登录体验**。页面效果见下方截图；如果想本地跑通核心链路，可以使用仓库里的合成数据和脚本模型执行离线测试。
 
-## 部署结论
+## 界面预览
 
-- **可行**：GitHub 保存源代码，Vercel 托管 PWA，独立云后端处理 Agent、图片识别和记录。电脑关机不影响已部署的云服务。
-- **多图聊天**：每轮最多十张图片，支持一次多选、追加、粘贴和逐张移除；同轮识别与训练记录去重详见 [多图说明](docs/chat-multiple-images.md)。
-- **免费开发入口已接通**：SQLite、附件和任务检查点保存在云主机持久目录，ngrok 网关与后端均启用开机启动。免费档有每月 1GB 流量、20,000 次 HTTP 请求等额度，耗尽可能暂停服务，不自动升级付费套餐。
-- **不需要上架**：iPhone Safari 分享 → 添加到主屏幕。无需 Mac 或开发者年费。
-- **离线边界**：缓存界面可以启动；聊天、识别和保存需要联网。PWA 不直接获得 HealthKit 原生权限，本轮未接入通知。
+### 1. Agent 对话工作台
+支持自然语言提问和单轮最多 10 张训练截图/语音输入，提供“沿用上次 / 训练分析 / 记录核对”快捷入口，右上角可展开单次运行的详情追踪。
 
-## 项目结构
+![Agent 对话工作台](docs/chat.jpg)
 
-```text
-frontend/                  React、A 版看板、manifest、SW、Vercel 配置
-backend/fitness_agent/     FastAPI、Agent、SQLite、云端入口
-backend/tests/            合成数据回归检查
-skills/agent/             Agent 提示与领域规则
-third_party/gymcoach/     已有教练提示参考及原许可
-deploy/cloud.env.example  后端配置示例，不含真实密钥
-deploy/lianji-ngrok.service 云端免费网关的开机启动配置
-deploy/ngrok.yml.example  ngrok 配置示例，不含实际凭据
-Dockerfile                单实例 Python 后端
-docs/pwa-deployment.md    可行性、迁移步骤、测试范围与限制
-```
+### 2. 训练 × 饮食一体看板
+整合月度/周视图的训练天数、实际组数、容量小计（kg·次）、饮食安排与当天热量目标，方便直接回看执行情况并快速补记训练或饮食。
 
-## Vercel 前端
+![训练与饮食一体看板](docs/training-board.jpg)
 
-导入本私有仓库，Production Branch 选 `main`，Root Directory 选 **`frontend`**，Framework 选 Vite。当前免费接入方式**保持 `VITE_API_ORIGIN` 未设置**，让 `/api/*` 经过 `frontend/vercel.json` 中的外部路由转发。该路由在服务端附加 `ngrok-skip-browser-warning`，避免免费网关返回浏览器提示页；后端校验设备会话。私密链接的 Cookie 登录要求这条同源 HTTPS 路径，不适用于跨站直连配置。
+### 3. 饮食库
+维护常吃食物和固定餐食，支持 **Agent 导入** 和手动添加，保留份量口径、热量与宏量营养素信息，支持一键按份记一餐。
 
-如果以后改为浏览器直连自己的 HTTPS 后端域名，再配置公开变量：
+![饮食库](docs/food-library.jpg)
 
-```dotenv
-VITE_API_ORIGIN=https://你的后端域名
-```
+### 4. 运行观测与评测
+集中记录模型请求次数、失败率、账本费用、业务评审结果，以及从上游流式输出、服务端 SSE 推送到浏览器首次渲染各阶段的 **P50 / P95 耗时分位数**。
 
-地址不含 `/api`。`VITE_` 内容会进入浏览器，**不能放模型 Key 或个人访问码**。修改环境变量后重新部署。
+![运行观测与评测](docs/observability.jpg)
 
-## Python 云后端
+## 核心工程设计
 
-选择支持持久磁盘的容器服务或云主机，再确认费用。复制并填写 `deploy/cloud.env.example`，至少设置随机个人访问码、精确前端来源和自己的模型配置。
+- **多模态记录与写入一致性**：单轮对话支持最多 10 张训练截图（多选、追加、粘贴、移除），围绕截图识别、逐组核对与幂等去重保证记录不重不漏，详见 [多图说明](docs/chat-multiple-images.md)。
+- **Agent 运行与领域规则**：用 Python + FastAPI 承接对话与业务 API，通过 LangGraph 编排工具调用与状态流转，领域规则与提示词独立维护在 `skills/agent/`。
+- **可观测与离线评测**：内置分阶段延迟、上游请求数与费用账本观测；离线评测使用合成数据和脚本模型覆盖核心聊天链路（饮食更正冲突、训练截图重发去重、查历史后保留原问题与审核失败兜底），每次推送自动跑 CI 校验。
+- **私有化与云端部署**：普通链接不会向未登录设备暴露数据；个人私密链接完成首次登录后由设备 Cookie 保持会话。SQLite、附件与检查点均落在云主机持久目录。
+
+## 代码快速导航
+
+| 模块 | 目录 / 入口 | 说明 |
+| --- | --- | --- |
+| 后端与 Agent 核心 | `backend/fitness_agent/` | FastAPI 接口、Agent 编排、SQLite 与云端入口 |
+| 提示词与领域规则 | `skills/agent/` | 角色提示与业务边界规则 |
+| 教练提示词参考 | `third_party/gymcoach/` | 引用的外部提示词及原许可证 |
+| 回归测试 | `backend/tests/` | 基于合成数据的后端与部署检查 |
+| 离线评测 | `scripts/evaluate_response_purpose.py`、`scripts/evaluate_answer_judge.py` | 留出题回放与审核计划生成 |
+| 前端与 PWA | `frontend/` | React 一体看板、manifest、Service Worker、Vercel 配置 |
+| 部署配置 | `deploy/`、`Dockerfile` | 环境变量示例、ngrok 与 systemd 开机自启配置 |
+
+## 测试与评测复现
+
+安装后端开发依赖后，在仓库根目录可直接复现（全程使用合成数据和脚本模型，不调用付费 API，也不含任何个人健康数据）：
 
 ```bash
-docker build -t lianji-api .
-docker volume create lianji-data
-docker run -d --name lianji-api --restart unless-stopped \
-  --env-file deploy/cloud.env -p 127.0.0.1:8080:8080 \
-  -v lianji-data:/data lianji-api
+# 后端部署与回归检查
+python -m pip install -e './backend[dev]'
+python -m pytest backend/tests/test_cloud_deployment.py -q
+
+# 查看留出题 / 生成离线审核计划
+python scripts/evaluate_response_purpose.py --split heldout
+python scripts/evaluate_answer_judge.py --dataset evals/chat-outcomes-v1.json
 ```
 
-在云主机上通过 HTTPS 反向代理访问容器；托管容器平台使用平台的 HTTPS 域名。`/healthz` 用于存活检查，个人数据 API 仍需设备会话或兼容访问头。只部署一个后端实例；持久目录归 UID 10001 所有。
-
-Ubuntu 24.04 可使用 [systemd 原生部署](docs/pwa-deployment.md#ubuntu-云主机直接部署)：`deploy/install-ubuntu.sh` 安装服务、开机启动和退出恢复，数据目录归专用 `lianji` 用户所有。本次华为云主机采用此方式。
-
-旧数据迁移需另外执行受控备份与迁移，不能把本机数据库、附件或 `.env` 提交到 GitHub。
-
-## 本地验证
+前端构建与测试：
 
 ```bash
 cd frontend && npm ci && npm test && npm run build
 ```
 
-```bash
-python -m pip install -e './backend[dev]'
-python -m pytest backend/tests/test_cloud_deployment.py -q
-```
+CI 每次推送都会跑 `Chat outcomes and published evaluation datasets (offline)`，重点验证三类容易出错的链路：
+- **饮食更正**：按用户看到的编号回读实际库表，覆盖正常修改和“删除后更正冲突”的边界情况。
+- **训练截图重发**：对照聊天回执、入库组数和看板当天明细，确认不会重复记账。
+- **训练建议兜底**：检查查完历史后是否保留了用户原问题，以及审核失败时是否保留了可用证据。
 
-CI 检查前端、后端、Linux 容器与 Ubuntu 24.04 原生服务；不调用付费模型，不使用个人健康记录。验收边界与 GitHub/官方参考见 [部署说明](docs/pwa-deployment.md)。本项目未附带任何真实密钥、个人库或云端付费资源。
+## 在线部署说明
 
-### 聊天任务如何验收
+- **前端入口**：https://lianji-pwa.vercel.app （需登录访问）
+- **部署链路**：Vercel（前端）→ `/api/*` 代理转发（经 ngrok 免费开发域名）→ 华为云上海（Ubuntu systemd + FastAPI + SQLite 持久磁盘）。
+- **已验证项**：浏览器端实测 5.53MB 合成长图上传、缩略图预览、输入框编辑、SSE 流式回复，以及后端配置与鉴权链路。
+- **已知边界**：PWA 界面可离线缓存，但对话、识图和保存需联网；暂不支持 HealthKit 原生权限与推送通知。ngrok 免费版有流量和请求数上限（1GB / 20,000 次请求/月），用完会暂停但不会自动扣费。
 
-每次推送都会运行 `Chat outcomes and published evaluation datasets (offline)`。饮食更正按用户看到的编号回读实际记录，覆盖两步都成功和删除成功后更正冲突。训练截图重发后，将聊天回执、保存的组和看板同一天的明细对照。训练建议的检查覆盖查历史后保留当前问题、审核失败后保留可用证据。这些检查使用合成数据和脚本模型。
+完整的部署步骤与限制见 [docs/pwa-deployment.md](docs/pwa-deployment.md)。
 
-在仓库根目录安装上述后端开发依赖后，可以列出留出题，或生成未评分的审核计划：
+### 自行部署简述
 
-```bash
-python scripts/evaluate_response_purpose.py --split heldout
-python scripts/evaluate_answer_judge.py --dataset evals/chat-outcomes-v1.json
-```
-
-[回答目的题集](evals/response-purpose-v1.json)包含 8 道开发题、8 道留出题和 6 道委派对照题。比较主 Agent 单独处理与按需委派时，在相同证据、模型和调用预算下对照 `single` 与 `candidate`，逐题看最终回答是否解决问题、子 Agent 增加了什么依据，同时记录耗时和费用。真实模型运行另需显式选择 `--live` 和测试预算。
-
-遇到用户重问或纠正时，从该聊天核对上一轮可见内容、本轮工具回执和最终数据。确认故障后，将其改写为合成案例。写入类断言具体哪些记录应改变、哪些应保留；回复类在[近期故障题集](evals/chat-outcomes-v1.json)中为同一证据标注可接受和有误的回答。保留独立问法供改完后检验。离线列出题目不代表模型答对了题。
+- **Vercel 前端**：导入本仓库，Production Branch 选 `main`，Root Directory 选 `frontend`，Framework 选 `Vite`。走 ngrok 代理时保持 `VITE_API_ORIGIN` 未设置，让 `/api/*` 经 `frontend/vercel.json` 转发以保留同源 Cookie 和 `ngrok-skip-browser-warning` 头；如果直连自己的 HTTPS 后端域名，再配置 `VITE_API_ORIGIN=https://你的后端域名`（不含 `/api`，且不要在 `VITE_` 变量里放任何密钥）。
+- **Docker 后端**：复制 `deploy/cloud.env.example` 为 `deploy/cloud.env` 填写访问码、前端来源与模型配置后启动单实例容器（持久目录归 UID `10001`）：
+  ```bash
+  docker build -t lianji-api .
+  docker volume create lianji-data
+  docker run -d --name lianji-api --restart unless-stopped \
+    --env-file deploy/cloud.env -p 127.0.0.1:8080:8080 \
+    -v lianji-data:/data lianji-api
+  ```
+- **Ubuntu systemd**：云主机可直接运行 `deploy/install-ubuntu.sh`，会自动配置开机自启、异常重启和专用 `lianji` 用户数据目录。不要将真实数据库、附件或 `.env` 提交到 Git。
