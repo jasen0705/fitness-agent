@@ -19,6 +19,32 @@ def workspace(tmp_path):
         yield app, client
 
 
+def test_benchmark_summary_private_projection(workspace, tmp_path):
+    """只读快照需登录，缺失时可导入，接口不透传未知字段或本机答卷。"""
+    app, client = workspace
+    url = '/api/evaluations/benchmark/summary'
+    assert client.get(url).json() == {}
+    row = dict(id='synthetic', variant='workspace', category='training_records', difficulty='easy',
+               human=False, execution='completed', mode='unchanged', tool=None, state='passed',
+               behavior='passed', strict='passed', failures=[], pending=0, judge='graded',
+               calls=0, ok=0, delivery='unobserved', ttft=None, elapsed=250, answer='hidden')
+    report = dict(schema='lianji-dashboard-v1', run='a'*64, day='2026-01-01', model='test', judge='test',
+                  mode='recorded', dataset='synthetic', upper=None, limit=None, rows=[row], question='hidden')
+    path = tmp_path / 'evaluation-summary.json'
+    path.write_text(json.dumps({'baseline': report, 'reviews': 'hidden'}), encoding='utf-8')
+    assert client.get(url, headers={'X-Access-Token': 'invalid'}).status_code == 401
+    response = client.get(url)
+    assert response.headers['cache-control'] == 'no-store'
+    assert 'hidden' not in response.text and set(response.json()) == {'baseline'}
+    result = response.json()['baseline']
+    assert result['schema'] == report['schema'] and 'rescore' not in result
+    assert result['rows'][0]['ttft'] is None and result['rows'][0]['elapsed'] == 250
+    assert client.put(url, json={}).status_code == 405
+    path.write_text('{"baseline": "hidden"}', encoding='utf-8')
+    bad = client.get(url)
+    assert bad.status_code == 503 and 'hidden' not in bad.text
+
+
 def test_run_projection_history_and_unknowns(workspace):
     """请求各自定位，不把旧观测补零，任意内部字段不会进入新视图或原历史卡。"""
     app, client = workspace

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronRight, Dumbbell, KeyRound, LoaderCircle, Menu, SlidersHorizontal } from 'lucide-react';
 import { api, draftKey, post, selectWorkspace } from './api';
 import RealCases from './RealCases';
+import EvaluationHub from './EvaluationHub';
 import ChatHome from './Conversation';
 import ProfilePage from './Profile';
 import SidebarNavigation from './SidebarNavigation';
@@ -27,7 +28,12 @@ export default function App() {
   const [auth, setAuth] = useState<'loading' | 'login' | 'ready' | 'offline'>('loading');
   const [status, setStatus] = useState<Status | null>(null), [error, setError] = useState('');
   const [chatThread, setChatThread] = useState(() => sessionStorage.getItem('fitness-current-chat') || 'legacy');
-  const [destination, setDestination] = useState<Destination>(() => new URLSearchParams(window.location.search).has('boardStyle') ? {tab:'board'} : {tab:'chat',threadId:chatThread});
+  const [destination, setDestination] = useState<Destination>(() => {
+    // 从评测直达链接进入时不创建空对话。
+    const query = new URLSearchParams(window.location.search);
+    if (query.has('evaluations')) return { tab: 'evaluations' };
+    return query.has('boardStyle') ? {tab:'board'} : {tab:'chat',threadId:chatThread};
+  });
   const [drawer, setDrawer] = useState(false);
   const [trainingPending, setTrainingPending] = useState<TrainingPending>({ dirty: false, busy: false });
   const [leavePrompt, setLeavePrompt] = useState<{ destination: Destination; waiting: boolean } | null>(null);
@@ -62,7 +68,7 @@ export default function App() {
     return () => clearInterval(timer);
   }, [auth]);
   useEffect(() => {
-    if (auth !== 'ready' || !threads.data || initialChoiceApplied.current) return;
+    if (tab !== 'chat' || auth !== 'ready' || !threads.data || initialChoiceApplied.current) return;
     initialChoiceApplied.current = true;
     const savedThread = sessionStorage.getItem('fitness-current-chat');
     if (savedThread && threads.data.some(thread => thread.id === chatThread)) { setThreadReady(true); return; }
@@ -72,7 +78,7 @@ export default function App() {
       setDestination(current => current.tab === 'chat' ? { ...current, threadId: thread.id } : current);
       setThreadReady(true); threads.reload();
     }).catch(error => { initialChoiceApplied.current = false; setNavError(error instanceof Error ? error.message : '新建主题失败'); });
-  }, [threads.data, auth]);
+  }, [threads.data, auth, tab]);
 
   async function applyNavigation(target: Destination) {
     // 导航获准后才创建空对话，避免取消离开训练仍产生主题；网络重试由编号幂等。
@@ -83,9 +89,13 @@ export default function App() {
       if (next.newChat) {
         const thread = await post<ChatThread>('/chat/threads', { request_id: id() });
         next.threadId = thread.id; delete next.newChat; threads.reload();
+        initialChoiceApplied.current = true; setThreadReady(true);
       }
       if (next.tab === 'chat') {
         next.threadId ||= chatThread;
+        if (threads.data?.some(thread => thread.id === next.threadId)) {
+          initialChoiceApplied.current = true; setThreadReady(true);
+        }
         setChatThread(next.threadId); sessionStorage.setItem('fitness-current-chat', next.threadId);
       }
       setDestination(next); setLeavePrompt(null); setDrawer(false); window.scrollTo({ top: 0 });
@@ -140,7 +150,7 @@ export default function App() {
           <button type="button" aria-current={tab === 'observability' ? 'page' : undefined} onClick={() => navigate('observability')}>运行观测</button>
           <button type="button" aria-current={tab === 'businessReviews' ? 'page' : undefined} onClick={() => navigate('businessReviews')}>业务评审</button>
         </nav>}
-        {tab === 'evaluations' && <EvaluationsPage/>}
+        {tab === 'evaluations' && <EvaluationHub><EvaluationsPage/></EvaluationHub>}
         {tab === 'realCases' && <RealCases/>}
         {tab === 'observability' && <div className="evaluation-page"><ObservabilityPage/></div>}
         {tab === 'businessReviews' && <BusinessDashboard/>}

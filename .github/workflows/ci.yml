@@ -39,6 +39,7 @@ jobs:
           backend/tests/test_response_purpose_evaluation.py
           backend/tests/test_judge_calibration.py
           backend/tests/test_real_cases.py
+          backend/tests/test_engineering.py
           backend/tests/test_business_review.py
           backend/tests/test_business_dashboard.py
           backend/tests/test_observability.py

@@ -11,7 +11,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import BackgroundTasks, HTTPException
-from pydantic import Field
+from pydantic import BaseModel, Field, ValidationError
 
 from .config import PROJECT_ROOT
 from .db import now
@@ -252,6 +252,65 @@ def report_view(report):
         'comparison': None, 'comparison_notice': '未计算跨运行差异；题集、配置与评判口径相同才可比较。'})
 
 
+class BenchmarkRow(BaseModel):
+    """云端逐题只展示运行指标，不回传题面、答案、状态或批注原文。"""
+    id: str
+    variant: str
+    category: str
+    difficulty: str
+    human: bool
+    execution: str
+    mode: str
+    tool: str | None
+    state: str | None
+    behavior: str
+    strict: str
+    failures: list[str]
+    pending: int
+    judge: str
+    calls: int | None
+    ok: int | None
+    delivery: str
+    ttft: float | None
+    elapsed: float | None
+    gaps: list[str] = Field(default_factory=list)
+
+
+class GradeChange(BaseModel):
+    """只投影改判前后的等级。"""
+    before: str
+    after: str
+
+
+class BenchmarkRescore(BaseModel):
+    """沿用原答卷的规则复评摘要，保留关联校验需要的指纹。"""
+    parent: str
+    rules_sha256: str
+    criteria: dict[str, int]
+    changes: dict[str, GradeChange]
+
+
+class BenchmarkSummary(BaseModel):
+    """只允许展示专门导出的统计快照，忽略上游附加字段。"""
+    format_id: Literal['lianji-dashboard-v1'] = Field(alias='schema')
+    run: str
+    day: str
+    model: str
+    judge: str
+    mode: str
+    dataset: str
+    upper: float | None
+    limit: float | None
+    rows: list[BenchmarkRow] = Field(min_length=1)
+    rescore: BenchmarkRescore | None = None
+
+
+class BenchmarkSnapshot(BaseModel):
+    """基线可单独发布，复评由前端再次比对交卷指纹。"""
+    baseline: BenchmarkSummary
+    rescore: BenchmarkSummary | None = None
+
+
 def register_engineering(app, db, settings):
     """沿用应用鉴权及每身份数据目录；离线入口只有固定脚本、固定参数和独立输出。"""
     from .agent_guidance import load_guidance
@@ -294,6 +353,18 @@ def register_engineering(app, db, settings):
         """重新验证当前版本、范围与授权，旧摘录不自动成为现状。"""
         validate_thread(db, None, body.thread_id)
         return read_evidence(db, SimpleNamespace(thread_id=body.thread_id, session_id=None), locator.model_dump(mode='json'))
+
+    @app.get('/api/evaluations/benchmark/summary')
+    def benchmark_summary():
+        """经工作区鉴权读取固定快照，不枚举目录，也不访问本机审核库。"""
+        path = settings.data_dir / 'evaluation-summary.json'
+        try:
+            summary = BenchmarkSnapshot.model_validate_json(path.read_bytes(), strict=True)
+            return summary.model_dump(by_alias=True, exclude_unset=True)
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValidationError) as exc:
+            raise HTTPException(503, '评测快照暂不可用') from exc
 
     @app.get('/api/evaluations/catalog')
     def catalog():

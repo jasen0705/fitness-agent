@@ -31,6 +31,23 @@ const ui = { ErrorBox: () => null, Loading: () => null, Modal: () => null, Secti
   useResource: () => ({ data: resourceValues ? resourceValues[resourceCursor++] : data, error: '', reload: () => calls.push('reload') }),
   useAction: () => ({ busy: false, act: fn => { pending = fn(); return pending; } }) };
 const nav = load('navigation.ts');
+// 只用合成指标校验云端快照。缺测不补零，复评不可替换原回答的时延。
+const bench = load('benchmark.ts');
+const metric = { id:'case1', variant:'workspace', category:'nutrition', difficulty:'easy', human:false,
+  execution:'completed', mode:'unchanged', tool:null, state:'passed', behavior:'passed', strict:'unverified',
+  judge:'graded', pending:1, failures:[], delivery:'unobserved', ttft:null, elapsed:350, calls:0, ok:0, gaps:['rule'] };
+const baseline = bench.readBatch({schema:'lianji-dashboard-v1', day:'2026-01-01', model:'mock', judge:'mock',
+  dataset:'synthetic', run:'a'.repeat(64), mode:'recorded', upper:null, limit:null, rows:[metric]});
+assert.equal(bench.percentile(baseline.rows,'ttft',.95),null);
+assert.equal(bench.percentile(baseline.rows,'elapsed',.95),350);
+assert.throws(()=>bench.readBatch({...baseline,rows:[metric,metric]}));
+assert.throws(()=>bench.readBatch({...baseline,rows:[{...metric,gaps:['unknown']}]}));
+const rescored = bench.readBatch({...baseline,run:'b'.repeat(64),rows:[{...metric,strict:'passed',gaps:[],pending:0}],
+  rescore:{parent:baseline.run,rules_sha256:'c'.repeat(64),criteria:{passed:1,failed:0,unverified:0,unbound:0},
+    changes:{case1:{before:'unverified',after:'passed'}}}});
+assert.ok(bench.sameAnswers(baseline,rescored));
+assert.ok(!bench.sameAnswers(baseline,{...rescored,rows:[{...rescored.rows[0],elapsed:1}]}));
+assert.ok(!bench.sameAnswers(baseline,{...rescored,model:'changed'}));
 assert.deepEqual(Array.from(nav.primaryNav, item => item.id), ['chat', 'board', 'meals', 'evaluations']);
 assert.equal(nav.navigationOwner('board'),'board');
 assert.equal(nav.navigationLabel({tab:'board'}),'训练看板');
