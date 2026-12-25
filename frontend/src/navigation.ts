@@ -1,12 +1,12 @@
 import { MessageSquare, Utensils, ChartNoAxesCombined, CalendarDays } from 'lucide-react';
 
-export type Tab = 'chat' | 'board' | 'meals' | 'plans' | 'library' | 'history' | 'bridge' | 'analytics' | 'personal' | 'profile' | 'memory' | 'evaluations' | 'realCases' | 'observability' | 'businessReviews' | 'architecture';
+export type Tab = 'chat' | 'board' | 'meals' | 'plans' | 'library' | 'history' | 'bridge' | 'analytics' | 'personal' | 'profile' | 'evaluations' | 'realCases' | 'observability' | 'businessReviews' | 'architecture';
 export type PlanFilter = 'all' | 'original' | 'personal' | 'deleted';
 export type HistoryFilter = 'all' | 'active' | 'completed' | 'deleted';
 export type LibraryMode = 'saved' | 'reference';
 export type ProfileSection = 'details' | 'services' | 'access';
 export type Destination = { tab: Tab; planId?: string; sessionId?: string; threadId?: string; newChat?: boolean;
-  planFilter?: PlanFilter; historyFilter?: HistoryFilter; libraryMode?: LibraryMode; profileSection?: ProfileSection; knowledgeSection?: 'meals'; mealDiary?: boolean };
+  planFilter?: PlanFilter; historyFilter?: HistoryFilter; libraryMode?: LibraryMode; profileSection?: ProfileSection; mealDiary?: boolean };
 export const primaryNav = [
   { id: 'chat', title: '对话', icon: MessageSquare },
   { id: 'board', title: '训练看板', icon: CalendarDays },
@@ -17,9 +17,9 @@ export type NavGroup = typeof primaryNav[number]['id'];
 
 export function navigationOwner(tab: Tab): NavGroup {
   // 次级业务入口归属其证据或任务主线，保持侧栏高亮一致。
-  if (tab === 'memory' || tab === 'library' || tab === 'evaluations' || tab === 'realCases' || tab === 'observability' || tab === 'businessReviews') return 'evaluations';
+  if (tab === 'evaluations' || tab === 'realCases' || tab === 'observability' || tab === 'businessReviews') return 'evaluations';
   if (tab === 'meals' || tab === 'personal') return 'meals';
-  if (tab === 'board' || tab === 'analytics') return 'board';
+  if (tab === 'board' || tab === 'analytics' || tab === 'library') return 'board';
   return 'chat';
 }
 
@@ -36,7 +36,6 @@ export function navigationLabel(destination: Destination): string {
   if (destination.tab === 'analytics') return '训练面板';
   if (destination.tab === 'personal') return '饮食与身体';
   if (destination.tab === 'meals' && destination.mealDiary) return '饮食记录';
-  if (destination.tab === 'memory') return destination.knowledgeSection === 'meals' ? '饮食库' : '知识库';
   if (destination.tab === 'library') return destination.libraryMode === 'reference' ? '动作参考库' : '动作 Wiki';
   return primaryNav.find(item => item.id === destination.tab)?.title || '';
 }

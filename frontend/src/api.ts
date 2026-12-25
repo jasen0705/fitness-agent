@@ -66,9 +66,9 @@ export async function streamTurn(turnId:string,onTurn:(turn:ChatTurn)=>void,sign
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
 export async function downloadWiki() {
-// 导出动作知识库压缩包并触发浏览器下载
+// 导出动作资料库压缩包并触发浏览器下载
   const response = await fetch(apiUrl('/export/wiki'), { headers: { 'X-Access-Token': token() } });
   if (!response.ok) throw new Error('导出失败，请检查服务连接。');
   const url = URL.createObjectURL(await response.blob());
-  const a = document.createElement('a'); a.href = url; a.download = '练记-动作知识库.zip'; a.click(); URL.revokeObjectURL(url);
+  const a = document.createElement('a'); a.href = url; a.download = '练记-动作资料库.zip'; a.click(); URL.revokeObjectURL(url);
 }
