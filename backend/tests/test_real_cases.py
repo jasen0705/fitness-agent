@@ -74,3 +74,131 @@ def test_manual_rating_keeps_business_verdict(cases):
     assert detail["automatic"] == {"status": "fulfilled", "reason": "自动通过"}
     assert detail["review"]["label"] == "bad"
     assert client.get("/api/business-reviews/summary").json() == before
+
+
+def test_snapshot_is_frozen_and_removable(cases):
+    """首次收录保留可核对的技术数值，过期后改判不能伪造证据，撤销移除快照。"""
+    db, client, turn = cases
+    turn.update(trace_id="run-1", text="test case-test-token sk-123456789")
+    turn["card"]["trace"] = [{"agent": "history", "tool": "get_history", "success": True,
+                              "args": {"query": "hidden-args"}}]
+    db.put("chat_turns", turn["id"], turn)
+    with db.transaction() as conn:
+        conn.execute("INSERT INTO agent_observations VALUES (?,?,?,?,?,?,?,?,?,?)",
+                     ("run-1", turn["id"], turn["created_at"], "v-original", "test", "real_execution",
+                      '{"duration_ms":124,"usage":{"prompt_tokens":98},"internal":"ignore-data"}',
+                      '[]', '{"first_ms":21}', '{"first_ms":45}'))
+    body = {"label": "bad", "comment": "识别漏项", "outcome": "partial", "problem": "missing_intent",
+            "cause": "context", "confirmed": True, "expectation": "保留其他项目", "revision": None}
+    for bad in ({"cause": None}, {"comment": "  "}, {"outcome": "invalid"}, {"snapshot": {}}):
+        assert client.put(PATH, json={**body, **bad}).status_code == 422
+    saved = client.put(PATH, json=body).json()
+    evidence = saved["snapshot"]
+    assert evidence["events"][0]["tool"] == "get_history"
+    assert evidence["observation"]["version"] == "v-original"
+    assert evidence["observation"]["browser_first_ms"] == 45
+    assert all(s not in str(saved) for s in ("hidden-args", "case-test-token", "sk-123456789", "ignore-data", "internal-only"))
+    with db.transaction() as conn:
+        conn.execute("DELETE FROM agent_observations")
+    db.put("chat_turns", turn["id"], {**turn, "card": {"text": "后来变化的内容"}})
+    changed = client.put(PATH, json={**body, "revision": saved["revision"], "confirmed": False}).json()
+    assert changed["snapshot"] == evidence
+    assert client.get(PATH).json()["answer"] == evidence["answer"]
+    assert "snapshot" not in client.get(LIST).json()[0]
+    client.put(PATH, json={"revision": changed["revision"], "label": None}).raise_for_status()
+    assert db.get("real_case_reviews", turn["id"]) is None
+    assert db.get("chat_turns", turn["id"])
+
+
+def test_blind_sample_excludes_nonreal_and_rated(cases):
+    """随机盲审不触发业务写入，人工收录后不再抽到同一条。"""
+    db, client, turn = cases
+    for key, change in (("seed", {"execution_mode": "scripted_offline"}), ("draft", {"status": "running"}),
+                        ("removed", {"deleted_at": "2026-01-01"})):
+        db.put("chat_turns", key, {**turn, "id": key, **change})
+    assert client.get(LIST + "/sample", headers={"X-Access-Token":"invalid"}).status_code == 401
+    assert client.get(LIST + "/sample").json()["turn_id"] == turn["id"]
+    assert client.get(PATH + "?blind=true").json()["automatic"] is None
+    assert client.put(PATH, json={"label":"good","revision":None}).status_code == 200
+    assert client.get(LIST + "/sample").json()["turn_id"] is None
+    assert client.get(LIST + "?overview=true").json()["calibration"]["paired"] == 0
+
+
+def test_comparison_excludes_unmatched_votes(cases):
+    """好差评、证据不足与完成判定不能混用，自动历史补评与人工判定按轮次对齐。"""
+    db, client, turn = cases
+    for i, (auto, human) in enumerate([("fulfilled", None), ("misunderstood", "partial"), ("fulfilled", "fulfilled"),
+                                       ("needs_clarification", "needs_clarification"), ("insufficient_evidence", "partial")]):
+        key = f"human-{i}"
+        db.put("chat_turns", key, {**turn, "id": key})
+        with db.transaction() as conn:
+            conn.execute("INSERT INTO agent_business_reviews VALUES (?,?,?,?)",
+                         ("history:" + key, auto, '{"reason":"自动通过"}', turn["created_at"]))
+        path = f"/api/runs/{key}/review"
+        assert "自动通过" not in client.get(path + "?blind=true").text
+        assert client.put(path, json={"label":"bad", "outcome":human, "revision":None}).status_code == 200
+    stats = client.get(LIST + "?overview=true").json()["calibration"]
+    assert stats["paired"] == 3 and stats["agree"] == 2 and stats["disagree"] == stats["signals"] == 1
+    assert stats["matrix"]["partial"]["misunderstood"] == 1
+
+
+def test_followup_blind_context_and_original_vote(cases):
+    """根据前文才能理解的跟进只取当前对话真实可见轮次，改判不覆盖首次盲审。"""
+    db, client, turn = cases
+    turn = {**turn, "thread_id": "t", "text": "就这样改"}
+    db.put("chat_turns", turn["id"], turn)
+    for i, change in enumerate(({}, {}, {}, {"thread_id":"other"}, {"deleted_at":"old"},
+                                {"execution_mode":"scripted_offline"}, {"status":"running"}, {"session_id":"another"})):
+        db.put("chat_turns", str(i), {**turn, "id": str(i), "text": f"前文{i} case-test-token",
+                                     "created_at": f"2025-12-31T12:00:0{i}+08:00", **change})
+    assert client.get(PATH).json()["history"] == []
+    reply = client.get(PATH+"?blind=true").json()
+    assert [r["request"].split()[0] for r in reply["history"]] == ["前文1", "前文2"]
+    assert "internal-only" not in str(reply) and "case-test-token" not in str(reply)
+    saved = client.put(PATH+"?blind=true", json={"revision":None, "label":"bad", "outcome":"partial"}).json()
+    assert saved["blind_outcome"] == "partial" and "前文1" not in str(saved)
+    assert client.get(PATH+"?blind=true").status_code == 409
+    body = {"revision":saved["revision"], "label":"good", "outcome":"fulfilled"}
+    assert client.put(PATH+"?blind=true",json=body).status_code == 409
+    revised = client.put(PATH,json=body).json()
+    assert revised["blind_outcome"] == "partial" and revised["outcome"] == "fulfilled"
+    prior = db.get("chat_turns", "2")
+    db.put("chat_turns", "2", {**prior, "deleted_at": "now"})
+    assert "前文2" not in client.get(PATH+"?conversation=true").text
+
+
+def test_first_blind_disagreement_survives_revision(cases):
+    """先看自动结论后做的修订不应虚增首次盲审一致率。"""
+    db, client, turn = cases
+    with db.transaction() as conn:
+        conn.execute("INSERT INTO agent_business_reviews VALUES (?,?,?,?)",
+                     ("history:"+turn["id"], "fulfilled", "{}", turn["created_at"]))
+    first = client.put(PATH+"?blind=true", json={"revision":None, "label":"bad", "outcome":"partial"}).json()
+    client.put(PATH, json={"revision":first["revision"], "label":"good", "outcome":"fulfilled"}).raise_for_status()
+    stats = client.get(LIST+"?overview=true").json()["calibration"]
+    assert stats["blind_paired"] == stats["paired"] == stats["agree"] == 1
+    assert stats["blind_agree"] == 0
+
+
+def test_retest_requires_later_archived_reply_and_current_revision(cases):
+    """人工复测只能绑定后续已收录的版本，不重复写入业务记录，换题或改要求时原结论失效。"""
+    db, client, turn = cases
+    later = {**turn, "id":"later", "text":"第二条合成提问", "created_at":"2026-01-02T00:00:00+00:00"}
+    db.put("chat_turns", "later", later)
+    target_path = "/api/runs/later/review"
+    original = client.put(PATH, json={"label":"bad","revision":None, "expectation":"保留其余内容"}).json()
+    other = client.put(target_path, json={"label":"good","revision":None}).json()
+    link = {"turn_id":"later", "revision":other["revision"], "status":"passed", "evidence":"其余内容一致"}
+    body = {"label":"bad","revision":original["revision"],"retest":link}
+    assert client.put(PATH, json={**body, "retest":dict(link,turn_id=turn["id"])}).status_code == 422
+    assert client.put(PATH, json={**body, "retest":dict(link,evidence=" ")}).status_code == 422
+    assert client.put(PATH, json={**body, "retest":dict(link,revision="stale")}).status_code == 409
+    assert client.put(PATH, json={**body, "expectation":"另外的要求"}).status_code == 409
+    marked = client.put(PATH, json=body).json()
+    assert marked["retest"] == link and "第二条合成提问" not in str(marked)
+    assert client.get(LIST).json()[0]["retest_status"] == "passed"
+    assert db.get("chat_turns","later") == later and db.get("chat_turns",turn["id"]) == turn
+    client.put(target_path, json={"label":"bad","revision":other["revision"]}).raise_for_status()
+    assert next(r for r in client.get(LIST).json() if r["turn_id"] == turn["id"])["retest_status"] == "stale"
+    changed = client.put(PATH, json={"label":"bad","revision":marked["revision"],"expectation":"修改后的要求"}).json()
+    assert not changed.get("retest")

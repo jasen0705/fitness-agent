@@ -3,7 +3,8 @@ import { ArrowRight, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { ReplyReview } from './ReplyReview';
 import { api } from './api';
 import { ErrorBox, Loading, Modal, SectionHead, useResource } from './ui';
-import { businessIssues, businessLabels, TurnTrace } from './ObservabilityPage';
+import { businessIssues, businessLabels } from './reviewLabels';
+import { TurnTrace } from './ObservabilityPage';
 import './business-dashboard.css';
 
 type Range = '7' | '30' | 'all';
@@ -47,22 +48,22 @@ function CaseDetail({ id, onClose }: { id: string; onClose: () => void }) {
       </section>
       <section><h3>用户原话</h3><p className="business-verbatim">{item.request || '这轮没有保存文字输入。'}</p></section>
       <section><h3>Agent 最终回复</h3><p className="business-verbatim">{item.answer || '这轮没有保存文字回复。'}</p></section>
-      <ReplyReview key={id} turnId={id}/>
+      <ReplyReview key={id} turnId={id} hideAutomatic/>
       {item.trace_id && <TurnTrace turnId={item.turn_id} status="completed"/>}
     </div>}
   </Modal>;
 }
 
 function ReviewTrend({ data }: { data: Overview }) {
-  // 用堆叠柱显示两类业务故障，空日期保留零点，时区按北京时间。
+  // 用堆叠柱显示两类自动标记，空日期保留零点，时区按北京时间。
   const highest = Math.max(1, ...data.trend.map(row => row.misunderstood + row.partial));
   const stride = Math.max(1, Math.ceil(data.trend.length / 8));
   return <section className="business-panel">
-    <header><div><h2>业务故障趋势</h2><p>北京时间 · {data.interval === 'week' ? '按周' : '按日'}</p></div>
+    <header><div><h2>自动标记趋势</h2><p>北京时间 · {data.interval === 'week' ? '按周' : '按日'}</p></div>
       <div className="business-legend"><span>意图偏差</span><span>部分完成</span></div>
     </header>
     {!data.total ? <p className="business-empty">当前范围暂无已完成对话。</p> :
-      <div className="business-chart-scroll"><div className="business-trend" role="list" aria-label="按时间统计业务故障">
+      <div className="business-chart-scroll"><div className="business-trend" role="list" aria-label="按时间统计自动标记">
         {data.trend.map((row, index) => {
           const tip = row.date + (data.interval === 'week' ? ' 起一周' : '') + '，有效评审 ' + row.graded
             + '，意图偏差 ' + row.misunderstood + '，部分完成 ' + row.partial;
@@ -144,13 +145,13 @@ function DashboardContent({ range, revision }: { range: Range; revision: number 
     <ErrorBox error={resource.error}/>
     <dl className="business-kpis">
       <div><dt>有效评审</dt><dd>{n.format(graded)}</dd><small>共 {n.format(total)} 轮已完成对话</small></div>
-      <div className="business-kpi-warn"><dt>业务故障</dt><dd>{n.format(failed)}</dd><small>意图偏差 {outcomes.misunderstood || 0} · 部分完成 {outcomes.partial || 0}</small></div>
-      <div><dt>业务故障率</dt><dd>{pct}</dd><small>业务故障 ÷ 有效评审</small></div>
-      <div><dt>工具受阻</dt><dd>{n.format(outcomes.blocked_by_tool || 0)}</dd><small>证据不足 {outcomes.insufficient_evidence || 0} · 待评审 {pendingCount + (outcomes.ungraded || 0)}</small></div>
+      <div className="business-kpi-warn"><dt>自动标记</dt><dd>{n.format(failed)}</dd><small>意图偏差 {outcomes.misunderstood || 0} · 部分完成 {outcomes.partial || 0}</small></div>
+      <div><dt>自动标记占比</dt><dd>{pct}</dd><small>意图偏差与部分完成 ÷ 有效评审</small></div>
+      <div><dt>合理追问 / 工具受阻</dt><dd>{n.format(outcomes.needs_clarification || 0)} / {n.format(outcomes.blocked_by_tool || 0)}</dd><small>证据不足 {outcomes.insufficient_evidence || 0} · 待评审 {pendingCount + (outcomes.ungraded || 0)}</small></div>
     </dl>
     <div className="business-charts">
       <section className="business-panel">
-        <header><div><h2>故障分类</h2><p>同一轮可命中多个标签</p></div></header>
+        <header><div><h2>问题分类</h2><p>同一轮可命中多个标签</p></div></header>
         {!issues.length ? <p className="business-empty">当前范围暂无故障标签。</p> :
           <ul className="business-rank">{issues.map(entry => <li key={entry.code}>
             <button type="button" aria-pressed={issue === entry.code} onClick={() => chooseIssue(entry.code)}>
@@ -166,7 +167,7 @@ function DashboardContent({ range, revision }: { range: Range; revision: number 
         <div className="business-filters">
           {issue && <button type="button" className="button secondary" onClick={() => { setIssue(''); setPage(1); }}>{issueName(issue)} ×</button>}
           <select aria-label="按评审结果筛选" value={outcome} onChange={event => { setOutcome(event.target.value); setIssue(''); setPage(1); }}>
-            <option value="failures">业务故障</option><option value="all">全部结论</option>
+            <option value="failures">自动标记</option><option value="all">全部结论</option>
             {resultFilters.map(value => <option key={value} value={value}>{label(value)}{outcomes[value] ? ' · ' + outcomes[value] : ''}</option>)}
           </select>
         </div>
@@ -182,7 +183,7 @@ export default function BusinessDashboard() {
   const [range, setRange] = useState<Range>('all');
   const [revision, refresh] = useState(0);
   return <div className="evaluation-page business-dashboard">
-    <SectionHead title="业务评审看板" subtitle="查看 Agent 是否完成用户意图，并定位具体故障。">
+    <SectionHead title="业务评审看板" subtitle="按回复统计自动评审结果。合理追问和工具受阻单独列出。">
       <div className="business-range" role="group" aria-label="统计范围">
         {ranges.map(([value, text]) => <button type="button" key={value} aria-pressed={range === value} onClick={() => setRange(value)}>{text}</button>)}
       </div>

@@ -1,3 +1,4 @@
+import { businessLabels, businessIssues } from './reviewLabels';
 import { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { api } from './api';
@@ -34,15 +35,6 @@ type Overview = {
 
 const outcomes: Record<string, string> = {
   completed: '完成', degraded: '降级返回', failed: '失败', interrupted: '中断', ok: '完成', error: '失败',
-};
-export const businessLabels: Record<string, string> = {
-  fulfilled: '已达成', needs_clarification: '合理追问', partial: '部分完成', misunderstood: '意图偏差',
-  blocked_by_tool: '工具受阻已说明', insufficient_evidence: '证据不足', unavailable: '评审未完成', budget_blocked: '预算拦截',
-  ungraded: '未评审', queued: '待评审', running: '评审中',
-};
-export const businessIssues: Record<string, string> = {
-  off_topic: '答非所问', context_mismatch: '前文衔接错误', missing_intent: '遗漏意图',
-  missing_write: '缺少写入回执', unsupported_claim: '结论缺少依据', numeric_mismatch: '数值不一致',
 };
 const labels: Record<string, string> = {
   agent_turn: '整轮执行', coordinator: '主 Agent', specialist: '专业子 Agent', generation: '生成',
@@ -163,11 +155,6 @@ export default function ObservabilityPage() {
         <div><span>上游模型请求</span><strong>{data.totals.upstream_requests}</strong><small>Provider {data.totals.provider_calls} 次 · 缓存 {data.totals.cache_hits} 次</small></div>
         <div><span>账本费用</span><strong>{displayCost(data.totals.cost)}</strong><small>{data.totals.settlements} 笔结算 · {data.totals.cost_estimated} 笔按预估</small></div>
       </div>
-      {business && <section className="observation-panel observation-business-detail">
-        <h3>业务评审</h3>
-        <p><strong>{business.failed} 轮业务未完全达成</strong> / {business.graded} 轮有效评审</p>
-        <p className="fine-print">{Object.entries(business.outcomes).map(([status,count]) => `${businessLabels[status] || status} ${count}`).join(' · ') || '暂无评审样本'}</p>
-      </section>}
       <section className="observation-panel"><h3>耗时分位数</h3>
         <div className="observation-table-wrap"><table><thead><tr><th scope="col">阶段</th><th scope="col">P50</th><th scope="col">P95</th><th scope="col">样本</th></tr></thead>
           <tbody>{Object.entries(data.latency).map(([key, value]) => <tr key={key}><th scope="row">{latencyLabels[key]}</th>
