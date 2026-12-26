@@ -3,7 +3,6 @@
   max-width:1440px; margin:auto; color:var(--bm-ink); font-size:13px;
   font-variant-numeric:tabular-nums; container:benchmark / inline-size;
 }
-.workspace > .main-content:has(.bm-hub){background:#f6f8fc;padding-top:18px}
 .bm-hub :is(button,select,input){font:inherit;color:inherit;margin:0;letter-spacing:normal}
 .bm-hub button{background:none;border:0;padding:0}
 .bm-hub button:disabled{cursor:default;opacity:.5}

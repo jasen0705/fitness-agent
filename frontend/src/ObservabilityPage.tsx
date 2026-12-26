@@ -25,10 +25,10 @@ type Span = {
 type Trace = RunSummary & { spans: Span[] };
 type Percentiles = { count: number; p50: number | null; p95: number | null };
 type Filter = 'environment' | 'mode' | 'version' | 'model';
-type Overview = {
+export type RunOverview = {
   count: number; outcomes: Record<string, number>; errors: Record<string, number>;
   options: Record<Filter, string[]>; latency: Record<string, Percentiles>;
-  totals: Usage & Pick<Summary, 'provider_calls' | 'upstream_requests' | 'cache_hits' | 'settlements' | 'cost_estimated'>;
+  totals: Usage & {cost_samples: number} & Pick<Summary, 'provider_calls' | 'upstream_requests' | 'cache_hits' | 'settlements' | 'cost_estimated'>;
   recent: RunSummary[]; attention: RunSummary[]; slow: RunSummary[]; business_failures: RunSummary[];
   business_quality: { outcomes: Record<string, number>; graded: number; failed: number };
 };
@@ -116,14 +116,14 @@ function TraceSelection({ traceId }: { traceId: string }) {
   </section>;
 }
 
-export default function ObservabilityPage() {
-  // 时间窗和筛选只读取观测库，不读取聊天正文或触发离线评测。
-  const [hours, setHours] = useState('24');
+export default function ObservabilityPage({initialHours}: {initialHours: string}) {
+  // 从概览沿用真实运行的时间范围，详细筛选只在此处生效。
+  const [hours, setHours] = useState(initialHours);
   const [filters, setFilters] = useState<Record<Filter, string>>({ environment: '', mode: 'real_execution', version: '', model: '' });
   const [selection, setSelection] = useState('');
   const [list, setList] = useState<'recent' | 'attention' | 'slow' | 'business_failures'>('recent');
   const query = new URLSearchParams({ hours, ...filters }).toString();
-  const resource = useResource<Overview>(() => api(`/observability/summary?${query}`), query);
+  const resource = useResource<RunOverview>(() => api(`/observability/summary?${query}`), query);
   const data = resource.data;
   const business = data?.business_quality;
   const pending = (business?.outcomes.queued || 0) + (business?.outcomes.running || 0);

@@ -39,6 +39,13 @@ def test_benchmark_summary_private_projection(workspace, tmp_path):
     result = response.json()['baseline']
     assert result['schema'] == report['schema'] and 'rescore' not in result
     assert result['rows'][0]['ttft'] is None and result['rows'][0]['elapsed'] == 250
+    path.write_text(json.dumps({'baseline': report,
+        'retrieval': {'day': '2026-01-02', 'samples': 4, 'at_1': .25, 'at_3': .5, 'texts': 'hidden'},
+        'intent': {'day': '2026-01-03', 'samples': 3, 'tp': 2, 'fp': 1, 'fn': 1, 'exact': 1, 'labels': 'hidden'},
+    }), encoding='utf-8')
+    metrics = client.get(url)
+    assert metrics.json()['retrieval']['at_3'] == .5 and 'hidden' not in metrics.text
+    assert metrics.json()['intent']['day'] == '2026-01-03'
     assert client.put(url, json={}).status_code == 405
     path.write_text('{"baseline": "hidden"}', encoding='utf-8')
     bad = client.get(url)

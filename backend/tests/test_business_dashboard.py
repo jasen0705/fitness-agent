@@ -53,6 +53,11 @@ def test_dashboard_joins_live_and_historical_reviews_and_keeps_reviews_after_tra
         assert (summary["total"], summary["graded"], summary["failed"]) == (5, 3, 2)
         assert summary["issues"] == [{"code": "missing_write", "count": 2}, {"code": "context_mismatch", "count": 1}]
         assert summary["interval"] == "week"
+        assert summary["end_date"] == "2026-12-14"
+        assert sum(row["fulfilled"] for row in summary["trend"]) == 0
+        month = client.get(api + "/summary?range=30", headers=headers).json()
+        assert month["interval"] == "week" and month["trend"][0]["date"] == "2026-11-15"
+        assert sum(row["graded"] for row in month["trend"]) == month["graded"] == 2
         recent = client.get(api + "/summary?range=7", headers=headers).json()
         assert (recent["total"], recent["graded"], recent["failed"]) == (4, 2, 1)
         assert recent["trend"][-1]["date"] == "2026-12-14" and recent["trend"][-1]["misunderstood"] == 1
@@ -63,6 +68,10 @@ def test_dashboard_joins_live_and_historical_reviews_and_keeps_reviews_after_tra
         legacy = client.get(api + "/cases/legacy", headers=headers).json()
         assert legacy["trace_id"] is None and legacy["request"] == "TEST PRIVATE REQUEST"
         assert legacy["answer"] == "TEST PRIVATE RESPONSE"
+        save_review("history:ungraded", "fulfilled", [])
+        revised = client.get(api + "/summary?range=7", headers=headers).json()
+        assert revised["trend"][-1]["fulfilled"] == revised["outcomes"]["fulfilled"] == 1
+        assert revised["graded"] == 3 and revised["failed"] == 1  # 工具受阻不折算为通过。
         assert client.get(api + "/cases/offline", headers=headers).status_code == 404
 
         from fitness_agent.observability import ObservationStore

@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import threading
+from datetime import date
 from types import SimpleNamespace
 from typing import Literal
 from uuid import uuid4
@@ -305,10 +306,30 @@ class BenchmarkSummary(BaseModel):
     rescore: BenchmarkRescore | None = None
 
 
+class RetrievalRecall(BaseModel):
+    """只收录有答案的合成检索题及逐题平均召回率。"""
+    day: date
+    samples: int = Field(gt=0)
+    at_1: float = Field(ge=0, le=1)
+    at_3: float = Field(ge=0, le=1)
+
+
+class IntentRecall(BaseModel):
+    """以意图标签计数，整句完全匹配另按输入条数计。"""
+    day: date
+    samples: int = Field(gt=0)
+    tp: int = Field(ge=0)
+    fp: int = Field(ge=0)
+    fn: int = Field(ge=0)
+    exact: int = Field(ge=0)
+
+
 class BenchmarkSnapshot(BaseModel):
     """基线可单独发布，复评由前端再次比对交卷指纹。"""
     baseline: BenchmarkSummary
     rescore: BenchmarkSummary | None = None
+    retrieval: RetrievalRecall | None = None
+    intent: IntentRecall | None = None
 
 
 def register_engineering(app, db, settings):

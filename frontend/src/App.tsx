@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronRight, Dumbbell, KeyRound, LoaderCircle, Menu, SlidersHorizontal } from 'lucide-react';
 import { api, appendChatDraft, post, selectWorkspace } from './api';
-import RealCases from './RealCases';
 import EvaluationHub from './EvaluationHub';
 import ChatHome from './Conversation';
 import ProfilePage from './Profile';
@@ -15,8 +14,6 @@ import PersonalRecordsPage from './PersonalRecords';
 import FoodLibrary from './FoodLibrary';
 import XunjiBridge from './XunjiBridge';
 import { ArchitecturePage, EvaluationsPage } from './EngineeringPages';
-import ObservabilityPage from './ObservabilityPage';
-import BusinessDashboard from './BusinessDashboard';
 import type { TrainingPending } from './Training';
 import type { ChatThread, Status } from './types';
 import type { Destination, Tab } from './navigation';
@@ -135,23 +132,14 @@ export default function App() {
     </aside>
     <div className="workspace">
       <header className="topbar"><div className="mobile-brand"><button className="mobile-menu-button" aria-label="展开导航与对话历史" onClick={() => setDrawer(true)}><Menu size={20}/></button><Brand/></div>
-        <span className="breadcrumb">工作空间<ChevronRight size={13}/>{evaluationArea && tab !== 'evaluations' && <>评测<ChevronRight size={13}/></>}<strong>{navigationLabel(destination)}</strong></span>
+        <span className="breadcrumb">工作空间<ChevronRight size={13}/><strong>{navigationLabel(destination)}</strong></span>
         <div className="topbar-tools"><span className="connection-status"><i/>已连接</span><span className="runtime-chip">{status?.execution_mode === 'scripted_offline' ? '离线脚本' : 'Python · LangGraph'}</span><button className="icon-button" aria-label="服务与连接设置" onClick={() => navigate('profile')}><SlidersHorizontal size={17}/></button></div>
       </header>
       <main className={`main-content ${tab==='chat'?'chat-content':''}`} id="main-content"><ErrorBox error={navError}/>{status?.execution_mode==='scripted_offline'&&<details className="demo-mode-banner"><summary>离线脚本演示 <span>合成数据</span></summary><p>固定脚本驱动，非自由模型回答。工具与业务接口执行真实代码，不调用外部模型。</p></details>}
         {status && !status.chat_configured && status.execution_mode !== 'scripted_offline' && tab !== 'profile' && tab !== 'board' && tab !== 'meals' && <button className="configuration-banner" onClick={() => navigate('profile')}><span>对话模型尚未配置 · 请先查看服务设置</span><span>查看配置<ArrowRight size={14}/></span></button>}
         {tab === 'chat' && !threadReady && <><ErrorBox error={threads.error}/><p>{threads.error || navError ? '任务空间尚未就绪，请重新读取。' : '准备空白任务空间…'}</p>{(threads.error || navError) && <button className="button secondary" onClick={threads.reload}>重新读取主题</button>}</>}
         {tab === 'chat' && threadReady && <ChatHome key={chatThread} threadId={chatThread} demoTasks={status?.demo_tasks} onThread={threadId=>requestNavigation({tab:'chat',threadId})} onHistoryChange={threads.reload} onSession={openSession}/>}
-        {evaluationArea && <nav className="evaluation-sections" aria-label="评测栏目">
-          <button type="button" aria-current={tab === 'evaluations' ? 'page' : undefined} onClick={() => navigate('evaluations')}>评测报告</button>
-          <button type="button" aria-current={tab === 'realCases' ? 'page' : undefined} onClick={() => navigate('realCases')}>真实案例</button>
-          <button type="button" aria-current={tab === 'observability' ? 'page' : undefined} onClick={() => navigate('observability')}>运行观测</button>
-          <button type="button" aria-current={tab === 'businessReviews' ? 'page' : undefined} onClick={() => navigate('businessReviews')}>业务评审</button>
-        </nav>}
-        {tab === 'evaluations' && <EvaluationHub><EvaluationsPage/></EvaluationHub>}
-        {tab === 'realCases' && <RealCases/>}
-        {tab === 'observability' && <div className="evaluation-page"><ObservabilityPage/></div>}
-        {tab === 'businessReviews' && <BusinessDashboard/>}
+        {evaluationArea && <EvaluationHub><EvaluationsPage/></EvaluationHub>}
         {tab === 'board' && <TrainingBoard onNutrition={() => requestNavigation({tab:'meals',mealDiary:true})} onChat={() => navigate('chat')} onRecords={() => navigate('analytics')} onImport={() => navigate('bridge')}/>}
         {tab === 'meals' && (destination.mealDiary ? <><Back onClick={()=>navigate('meals')}>返回饮食库</Back><PersonalRecordsPage mealsOnly/></> : <FoodLibrary onImport={askAgent} onDiary={()=>requestNavigation({tab:'meals',mealDiary:true})}/>)}
         {tab === 'architecture' && <ArchitecturePage/>}

@@ -358,6 +358,7 @@ def dashboard(rows, environment, mode, version, model):
         values = [row["usage"][field] for row in samples if row["usage"][field] is not None]
         totals[field] = sum(values) if values else None
     totals["cost"] = round(totals["cost"], 8) if totals["cost"] is not None else None
+    totals["cost_samples"] = sum(row["usage"]["cost"] is not None for row in samples)
     review_status = lambda row: (row.get("business_review") or {}).get("status", "ungraded")
     quality = Counter(review_status(row) for row in selected if row["summary"]["status"] == "completed")
     quality_failures = [row for row in selected if review_status(row) in FAILED_OUTCOMES]

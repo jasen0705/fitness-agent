@@ -1,0 +1,282 @@
+/* 首页只呈现用户结果、问题入口和运行摘要。展开的功能保留各自的表单和弹窗样式。 */
+.workspace > .main-content:has(.ev-center) {
+  background:#f3f6fb; padding:20px clamp(16px,2.4vw,40px) 42px;
+}
+.ev-center {
+  --ev-ink:#172744; --ev-muted:#5b6d89; --ev-edge:#dfe6f1; --ev-blue:#344fc4;
+  --ev-track:#e9eef7; --ev-pad:24px; --ev-radius:16px; --ev-gap:16px;
+  color:var(--ev-ink); margin:0 auto; max-width:1380px; min-width:0;
+  container:ev / inline-size; font-size:14px; font-variant-numeric:tabular-nums;
+}
+.ev-title,.ev-heading,.ev-stat,.ev-foot,.ev-detection,.ev-strip,.ev-chart .ev-axis {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+}
+.ev-title { margin:0 0 14px; min-height:36px }
+.ev-title h1 { margin:0; font-size:23px; letter-spacing:-.02em; font-weight:680; line-height:1.35 }
+.ev-layout { display:grid; grid-template-columns:minmax(0,1.62fr) minmax(315px,1fr); gap:var(--ev-gap); align-items:stretch }
+.ev-main,.ev-rail,.ev-reports {
+  background:white; border-radius:var(--ev-radius); min-width:0;
+  box-shadow:0 3px 12px #19346805, inset 0 0 0 1px var(--ev-edge);
+}
+.ev-rail { padding:16px var(--ev-pad) 19px }
+.ev-reports { margin-top:var(--ev-gap) }
+.ev-heading { min-height:36px }
+.ev-heading h2,.ev-inspector>h2,.ev-inspector>h3 { font-size:17px; margin:0; line-height:1.4; color:inherit; font-weight:650 }
+.ev-heading h2 { display:flex; align-items:center; gap:8px }
+.ev-heading h2>svg { width:19px; height:19px; color:var(--ev-blue) }
+.ev-heading small,.ev-ribbon small,.ev-recall small,.ev-foot small,.ev-speed small {
+  color:var(--ev-muted); font-size:12px; font-weight:400; line-height:1.5;
+}
+.ev-center :where(.ev-switch button,.ev-pass,.ev-chart,.ev-recall,.ev-link,.ev-rank,.ev-detection,.ev-ribbon,.ev-actions>button) {
+  border:0; background:none; color:inherit; padding:0; margin:0; text-align:left; font:inherit; cursor:pointer;
+}
+.ev-center :is(button,select,summary):focus-visible { outline:2px solid #365ad3; outline-offset:2px }
+.ev-center .ev-hero button:focus-visible { outline-color:white }
+.ev-link,.ev-actions>button,.ev-toggle,.ev-detection>span,.ev-pass>span,.ev-chart>span {
+  display:inline-flex; align-items:center; gap:5px;
+}
+.ev-center :is(.ev-link,.ev-actions>button,.ev-detection,.ev-rank,.ev-pass,.ev-chart,.ev-recall,.ev-toggle) svg {
+  width:15px; height:15px; flex:none;
+}
+.ev-center .ev-link { color:var(--ev-blue); min-height:34px; font-size:13px; font-weight:550; gap:3px }
+.ev-title .ev-link { gap:6px; padding:0 5px; color:var(--ev-muted) }
+.ev-title time { font-weight:400; margin-right:6px }
+.ev-link:hover,.ev-detection:hover,.ev-pass:hover>span,.ev-chart:hover>span:first-child { text-decoration:underline; text-underline-offset:4px }
+.ev-center .ev-mobile-only { display:none }
+.ev-hero {
+  padding:18px var(--ev-pad) 15px; border-radius:var(--ev-radius) var(--ev-radius) 0 0;
+  color:white; background:linear-gradient(118deg,#253eae,#425edd 94%);
+}
+.ev-switch { display:inline-flex; gap:2px; background:#142c895e; border-radius:11px; padding:3px }
+.ev-switch button { min-height:30px; padding:4px 12px; border-radius:8px; font-size:13px; white-space:nowrap }
+.ev-switch button:hover { background:#ffffff24 }
+.ev-switch button[aria-pressed=true] { color:#2645b7; background:white; font-weight:620; box-shadow:0 1px 4px #11287b20 }
+.ev-stats { display:grid; grid-template-columns:.9fr 1.1fr; gap:22px; margin-top:17px; align-items:center }
+.ev-pass { display:flex; flex-direction:column; align-items:flex-start; gap:4px; white-space:nowrap }
+.ev-pass>span { font-size:15px; font-weight:650 }
+.ev-pass>span span { font-size:13px; font-weight:500; color:#edf2ff }
+.ev-pass strong { font-family:'Segoe UI',system-ui,sans-serif; font-size:clamp(46px,5cqw,60px); font-weight:660; line-height:1.13; letter-spacing:-.04em }
+.ev-pass small { font-size:13px; line-height:1.5; color:#e6edff }
+.ev-chart { display:block; width:100%; max-width:390px; justify-self:end; min-width:0 }
+.ev-chart>span { width:100%; font-size:12px; gap:3px }
+.ev-chart small { font-size:11px; margin-left:auto; color:#e2edff }
+.ev-chart .ev-bars {
+  display:flex; gap:6px; align-items:stretch; justify-content:space-evenly; height:68px; margin-top:5px;
+  background:linear-gradient(to top,#ffffff41 1px,transparent 1px,transparent 50%,#ffffff1c 50%,#ffffff1c calc(50% + 1px),transparent calc(50% + 1px));
+}
+.ev-bars i { flex:1; display:flex; flex-direction:column; justify-content:flex-end; min-width:0; max-width:22px; background:#ffffff1a; border-radius:4px 4px 0 0 }
+.ev-bars i span { border-radius:4px 4px 0 0; background:#a7f0ed }
+.ev-bars i:empty { background:none }
+.ev-bars i:empty:after { content:''; height:2px; background:#ffffff70; border-radius:2px }
+.ev-chart .ev-axis { font-size:11px; color:#e2edff; margin-top:4px }
+.ev-strip { margin-top:16px; border-top:1px solid #ffffff36; padding-top:12px; color:#edf2ff; font-size:13px; white-space:nowrap }
+.ev-strip b { color:white; font-weight:650; margin-left:3px; font-size:15px }
+.ev-recall {
+  display:grid; grid-template-columns:1.24fr 1fr 1fr auto; gap:8px; align-items:center; width:100%; padding:13px var(--ev-pad);
+  color:var(--ev-ink); background:#f6f8fc; box-shadow:inset 0 -1px var(--ev-edge),inset 1px 0 var(--ev-edge),inset -1px 0 var(--ev-edge);
+}
+.ev-recall span { display:flex; align-items:baseline; gap:6px; flex-wrap:wrap; line-height:1.4 }
+.ev-recall b { font-size:15px; font-weight:650 }
+.ev-recall span:first-child b,.ev-recall svg { color:var(--ev-blue) }
+.ev-recall:hover,.ev-recall[aria-pressed=true] { background:#eef3ff }
+.ev-issues { padding:12px var(--ev-pad) 11px }
+.ev-ranks { margin:4px -9px 0 }
+.ev-rank { width:100%; border-radius:8px; display:grid; grid-template-columns:110px minmax(18px,1fr) 52px 16px; gap:11px; align-items:center; padding:0 9px; min-height:44px }
+.ev-rank b { text-align:right; font-weight:550 }
+.ev-rank svg { color:var(--ev-muted) }
+.ev-rank:hover,.ev-rank[aria-pressed=true] { background:#f0f4ff }
+.ev-ranks:not(.ev-all) .ev-rank:nth-child(n+5) { display:none }
+.ev-track,.ev-track i { display:block; height:7px; border-radius:8px; background:var(--ev-track) }
+.ev-track i { background:#617ee3 }
+.ev-foot { margin-top:3px; min-height:33px }
+.ev-foot button[aria-expanded=true] svg,.ev-ribbon[aria-expanded=true] .ev-toggle svg { transform:rotate(180deg) }
+.ev-issues .ev-empty { display:grid; place-content:center; justify-items:center; min-height:175px; color:var(--ev-muted); text-align:center; font-size:14px; gap:6px }
+.ev-review>p,.ev-speed-body>p,.ev-inspector>p,.ev-inspector .ev-sub,.ev-inspector .business-case-count { color:var(--ev-muted); font-size:13px; margin:5px 0; line-height:1.65 }
+.ev-priority { font-size:20px; font-weight:650; display:flex; gap:9px; align-items:center; margin-top:14px }
+.ev-priority:before { content:''; width:8px; height:8px; border-radius:50%; background:#4d9c86; box-shadow:0 0 0 4px #e5f4f0; margin-left:4px }
+.ev-priority.has-review:before { background:#ed7737; box-shadow:0 0 0 4px #fdf0e7 }
+.ev-actions { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:16px 0 0 }
+.ev-actions>button:not(.ev-link) { padding:0 15px; border-radius:10px; font-weight:570; font-size:13px; min-height:38px; border:1px solid var(--ev-edge); color:#334975; background:white }
+.ev-actions>button.ev-primary { color:white; background:var(--ev-blue); border-color:var(--ev-blue) }
+.ev-actions>button:hover { filter:brightness(.95) }
+.ev-notice { flex-basis:100%; color:var(--ev-muted); font-size:12px }
+.ev-detection { width:100%; color:var(--ev-muted); font-size:12px; min-height:34px; margin-top:9px }
+.ev-speed { margin-top:18px; padding-top:15px; border-top:1px solid var(--ev-edge) }
+.ev-speed select { min-height:35px; width:auto; border:none; background:transparent; font:inherit; color:var(--ev-muted); font-size:13px; padding:0 3px; cursor:pointer }
+.ev-durations { display:grid; grid-template-columns:1fr 1fr; margin:16px 0 10px }
+.ev-durations>div+div { border-left:1px solid var(--ev-edge); padding-left:20px }
+.ev-durations strong { display:block; font-size:23px; margin-top:4px; font-weight:620; line-height:1.3 }
+.ev-stat { gap:10px; font-size:13px; padding:10px 0; border-bottom:1px solid var(--ev-edge) }
+.ev-stat b { flex:none; font-weight:600 }
+.ev-speed .ev-stat { border:0; padding:5px 0 }
+.ev-speed .ev-first { border-top:1px solid var(--ev-edge); margin-top:13px; padding-top:13px }
+.ev-speed .ev-link { margin-top:8px }
+.ev-speed .ev-no-data { padding-block:20px }
+.ev-inspector>h2 { font-size:20px; margin:10px 0 7px }
+.ev-inspector>h3 { font-size:14px; margin-top:17px }
+.ev-inspector>details { font-size:13px; color:var(--ev-blue); padding:8px 0 }
+.ev-inspector>details>summary { min-height:32px; line-height:32px; cursor:pointer }
+.ev-table { border-collapse:collapse; width:100%; font-size:12px; margin-top:10px; line-height:1.5 }
+.ev-table :is(th,td) { text-align:right; padding:7px 2px; border-bottom:1px solid var(--ev-edge); font-weight:450 }
+.ev-table th:first-child { text-align:left }
+.ev-table thead { color:var(--ev-muted) }
+.ev-rail .ev-inspector .ev-sub { margin-left:16px; font-size:12px }
+.ev-mix { display:flex; height:8px; overflow:hidden; gap:3px; border-radius:6px; margin:14px 0 5px }
+.ev-dot { display:inline-block; width:8px; height:8px; margin-right:7px; border-radius:50% }
+.ev-mix i,.ev-dot { background:#607ce4 }
+.ev-mix .pending,.ev-dot.pending { background:#90afdc }
+.ev-mix .failures,.ev-dot.failures { background:#df8153 }
+.ev-note { background:#f4f7fc; color:var(--ev-muted); padding:12px 14px; border-radius:10px; font-size:13px; line-height:1.65; margin:14px 0 8px }
+.ev-note b { display:block; color:var(--ev-ink); margin-bottom:3px }
+.ev-ribbon { display:grid; width:100%; min-height:82px; grid-template-columns:1.2fr 1.6fr .74fr .74fr auto; gap:14px; padding:15px var(--ev-pad); align-items:center; border-radius:var(--ev-radius) }
+.ev-ribbon:hover { background:#f9fbff }
+.ev-ribbon-title,.ev-ribbon-title i,.ev-grade-strip { display:flex; align-items:center; gap:10px }
+.ev-ribbon-title i { color:var(--ev-blue); background:#eef2ff; border-radius:10px; width:36px; height:36px; justify-content:center; flex:none }
+.ev-ribbon-title svg { width:18px }
+.ev-ribbon-title span,.ev-strict,.ev-timing { display:flex; flex-direction:column; gap:4px; line-height:1.5 }
+.ev-ribbon-title b { font-size:16px }
+.ev-strict b,.ev-ribbon-hint { font-size:13px; font-weight:550 }
+.ev-ribbon-hint { color:var(--ev-muted); grid-column:2/-2 }
+.ev-grade-strip { height:6px; border-radius:5px; overflow:hidden; max-width:255px; background:var(--ev-track); gap:0; margin-top:4px }
+.ev-grade-strip i { background:#607ce4; height:100% }
+.ev-grade-strip i:nth-child(2) { background:#eb9266 }
+.ev-grade-strip i:last-child { background:#d8e1f1 }
+.ev-toggle { color:var(--ev-blue); justify-content:flex-end; font-size:13px; font-weight:600; white-space:nowrap }
+#ev-report-detail { border-top:1px solid var(--ev-edge); margin:0 var(--ev-pad); padding:18px 0 }
+#ev-report-detail .bm-top h2 { font-size:18px }
+#ev-report-detail .bm-case-note { margin-bottom:0 }
+.ev-center .observation-page .section-head { margin-bottom:12px }
+@media (min-width:961px) and (max-height:820px) {
+  .workspace > .main-content:has(.ev-center) { padding-block:10px }
+  .ev-title { margin-bottom:7px }
+  .ev-hero { padding-block:12px }
+  .ev-stats { margin-top:10px }
+  .ev-chart .ev-bars { height:53px }
+  .ev-strip { margin-top:10px; padding-top:9px }
+  .ev-issues { padding-block:6px }
+  .ev-rail { padding-block:11px }
+  .ev-priority,.ev-actions,.ev-speed,.ev-durations { margin-top:10px }
+  .ev-speed { padding-top:9px }
+  .ev-reports { margin-top:12px }
+  .ev-ribbon { min-height:68px; padding-block:10px }
+}
+@container ev (max-width:960px) {
+  .ev-main,.ev-rail,.ev-reports { --ev-pad:18px }
+  .ev-layout { grid-template-columns:minmax(0,1.56fr) minmax(270px,1fr); gap:12px }
+  .ev-switch button { padding-inline:9px; font-size:12px }
+  .ev-chart .ev-bars { gap:4px }
+  .ev-stats { gap:12px; grid-template-columns:1fr 1.15fr }
+  .ev-pass strong { font-size:43px }
+  .ev-recall { grid-template-columns:1.15fr 1fr 1fr auto }
+  .ev-recall span { flex-direction:column; gap:1px }
+  .ev-rank { grid-template-columns:100px 1fr 43px 14px; gap:8px; font-size:13px }
+  .ev-actions>button:not(.ev-link) { padding-inline:11px }
+  .ev-table { font-size:11px }
+  .ev-ribbon { gap:9px; grid-template-columns:1.35fr 1.65fr .7fr .7fr auto }
+  .ev-ribbon-title i { width:30px; height:30px }
+}
+@media (max-width:750px) {
+  .workspace > .main-content:has(.ev-center) { padding:6px 10px 26px }
+}
+@media (max-width:350px) {
+  .workspace > .main-content:has(.ev-center) { padding-inline:6px }
+}
+@container ev (max-width:707px) {
+  .ev-title { margin:0 6px 3px; min-height:39px }
+  .ev-title h1 { font-size:18px }
+  .ev-main,.ev-rail,.ev-reports { --ev-pad:15px; --ev-radius:14px }
+  .ev-layout { display:block }
+  .ev-layout.ev-open .ev-main,.ev-layout.ev-open+.ev-reports { display:none }
+  .ev-center .ev-mobile-only { display:inline-flex }
+  .ev-center .ev-desktop { display:none }
+  .ev-heading h2 { font-size:15px; gap:6px }
+  .ev-hero { padding-block:7px 9px }
+  .ev-stats { margin-top:5px }
+  .ev-pass>span { gap:4px; font-size:14px }
+  .ev-hero .ev-switch button { min-height:38px; min-width:46px; padding-inline:7px }
+  .ev-strip { padding-top:7px; margin-top:7px; gap:4px; font-size:12px }
+  .ev-strip b { font-size:14px; margin-left:1px }
+  .ev-recall { padding-block:7px; gap:5px }
+  .ev-recall small { font-size:11px }
+  .ev-recall b { font-size:14px }
+  .ev-issues { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; padding-block:4px }
+  .ev-issues .ev-heading { grid-row:1; grid-column:1 }
+  .ev-issues .ev-heading>div { line-height:1.25 }
+  .ev-issues .ev-heading>div>.ev-mobile-only { font-size:11px; margin-top:1px }
+  .ev-issues .ev-foot { grid-row:1; grid-column:2 }
+  .ev-issues .ev-foot small { display:none }
+  .ev-issues .ev-foot button { margin-left:12px }
+  .ev-issues .ev-ranks,.ev-issues .ev-empty { grid-area:2 / 1 / 3 / -1 }
+  .ev-foot,.ev-ranks { margin-top:0 }
+  .ev-ranks:not(.ev-all) .ev-rank:nth-child(n+4) { display:none }
+  .ev-issues .ev-empty { min-height:118px }
+  .ev-rail { margin-top:8px; padding-block:3px 5px }
+  .ev-open .ev-rail { margin-top:0; min-height:300px; padding-bottom:20px }
+  .ev-inspector>h2 { font-size:18px }
+  .ev-table { font-size:12px }
+  .ev-center .ev-link,.ev-actions>button:not(.ev-link),.ev-speed select,.ev-inspector>details>summary { min-height:44px }
+  .ev-inspector>details>summary { line-height:44px }
+  .ev-inspector>details { padding-block:0 }
+  .ev-review { display:flex; align-items:center; justify-content:space-between; gap:5px; padding:4px 0 7px }
+  .ev-review:has(.ev-notice) { flex-wrap:wrap }
+  .ev-review>.ev-heading { display:block; position:relative; min-height:44px }
+  .ev-review>.ev-heading .ev-link { position:absolute; inset:0; min-width:100px; justify-content:flex-start; align-items:flex-end; gap:0; padding-left:24px; font-size:11px; color:var(--ev-muted) }
+  .ev-review>.ev-actions { margin:0; gap:7px }
+  .ev-review>.ev-actions>button:not(.ev-link) { padding-inline:10px; white-space:nowrap; font-size:12px; gap:4px }
+  .ev-review>.ev-priority,.ev-review>p,.ev-speed .ev-stat,.ev-review>.ev-detection { display:none }
+  .ev-speed { margin:0; padding:0 }
+  .ev-speed-body { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:1px 6px }
+  .ev-speed .ev-link { grid-column:2; grid-row:1/3; justify-content:flex-end; margin:0; min-width:44px }
+  .ev-durations { display:flex; align-items:center; flex-wrap:wrap; margin:0; gap:12px }
+  .ev-durations>div { display:flex; align-items:baseline; gap:5px }
+  .ev-durations>div+div { padding:0; border:0 }
+  .ev-durations strong { font-size:16px; margin:0 }
+  .ev-rail .ev-speed-body p.ev-no-data { padding:0 }
+  .ev-center .ev-rail .ev-speed-body>p { margin:0; font-size:12px; grid-row:2; grid-column:1 }
+  .ev-reports { margin-top:8px }
+  .ev-ribbon { min-height:66px; padding-block:6px 8px; gap:3px; grid-template-columns:1fr 1fr auto }
+  .ev-ribbon-title i { width:23px; height:23px }
+  .ev-ribbon-title i svg { width:15px }
+  .ev-ribbon-title { grid-column:1/3; gap:7px }
+  .ev-ribbon-title span { flex-direction:row; gap:6px; align-items:baseline; flex-wrap:wrap }
+  .ev-ribbon-title b { font-size:15px }
+  .ev-ribbon-title small { font-size:11px }
+  .ev-toggle { grid-row:1; grid-column:3 }
+  .ev-ribbon .ev-strict,.ev-ribbon-hint { grid-column:1/-1; grid-row:2 }
+  .ev-strict { gap:1px }
+  .ev-grade-strip { max-width:none; margin-top:1px; height:5px }
+  .ev-ribbon[aria-expanded=false] .ev-timing { display:none }
+  .ev-ribbon .ev-timing { gap:0 }
+  .ev-ribbon .ev-timing:nth-child(4) { grid-column:2/4 }
+  #ev-report-detail { margin-inline:11px }
+  .business-case-list { max-height:56dvh; overscroll-behavior:auto }
+}
+@container ev (max-width:465px) {
+  .ev-stats { grid-template-columns:auto minmax(0,1fr); gap:11px }
+  .ev-pass strong { font-size:37px }
+  .ev-pass>span,.ev-pass>span span,.ev-pass small { font-size:12px }
+  .ev-chart>span { font-size:11px }
+  .ev-chart .ev-bars { gap:3px; height:45px }
+  .ev-table td { white-space:nowrap }
+}
+@container ev (max-width:345px) {
+  .ev-main,.ev-rail,.ev-reports { --ev-pad:11px }
+  .ev-heading h2 { font-size:14px }
+  .ev-hero .ev-switch button { min-width:40px; padding-inline:5px }
+  .ev-pass>span { gap:2px }
+  .ev-pass>span span,.ev-pass small { font-size:11px }
+  .ev-stats { gap:7px }
+  .ev-pass strong { font-size:34px }
+  .ev-rank { grid-template-columns:93px 1fr 40px 14px; gap:6px }
+  .ev-issues .ev-foot button { margin-left:5px }
+  .ev-issues .ev-heading>.ev-link { font-size:12px; gap:0 }
+  .ev-issues .ev-heading>.ev-link svg { display:none }
+  .ev-review>.ev-actions { gap:5px }
+  .ev-review>.ev-actions>button:not(.ev-link) { padding-inline:7px }
+  .ev-review .ev-actions .ev-primary svg,.ev-ribbon-title i { display:none }
+  .ev-durations { gap:9px }
+  .ev-table { font-size:11px }
+}
+@media (pointer:coarse) {
+  .ev-center .ev-switch button,.ev-center .ev-link,.ev-center .ev-actions>button,.ev-center .ev-detection,.ev-speed select { min-height:44px }
+}

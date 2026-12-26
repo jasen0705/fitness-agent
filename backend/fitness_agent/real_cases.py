@@ -115,10 +115,12 @@ def comparison(label, outcome, automatic):
 
 
 def calibration(rows):
-    """汇总人工已选案例，保留无法对比的分母，按人工行、自动列统计。"""
+    """最新判定用于一致率，检出率只用揭晓前首次盲审明确标记的问题。"""
     counts = Counter(row["comparison"] for row in rows)
     first = [row for row in rows if row.get("blind_outcome") in COMPARABLE
              and row["automatic_status"] in COMPARABLE]
+    problems = {"partial", "misunderstood"}
+    positives = [row for row in first if row["blind_outcome"] in problems]
     matrix = {}
     for row in rows:
         if row["comparison"] in {"agree", "disagree"}:
@@ -127,6 +129,8 @@ def calibration(rows):
             "disagree": counts["disagree"], "signals": counts["signal"], "matrix": matrix,
             "confirmed_causes": Counter(row["cause"] for row in rows if row.get("cause") and row.get("confirmed")),
             "blind_paired": len(first),
+            "blind_problems": len(positives),
+            "blind_detected": sum(row["automatic_status"] in problems for row in positives),
             "blind_agree": sum(row["blind_outcome"] == row["automatic_status"] for row in first)}
 
 
@@ -235,9 +239,20 @@ def register_real_cases(app, db, settings, *, business_cases=None):
         return {"turn_id": row[0] if row else None}
 
     @app.get("/api/evaluations/real-cases")
-    def real_cases(overview: bool = False):
-        """只展示仍有来源的案例摘要；批量关联业务结果，列表不加载完整快照。"""
+    def real_cases(overview: bool = False, stats_only: bool = False):
+        """首页只发聚合数字，打开案例库才加载评价摘要和原话预览。"""
         with db.connect() as conn:
+            if stats_only:
+                ratings = conn.execute("""
+                    SELECT r.id, json_extract(r.data,'$.label'), json_extract(r.data,'$.outcome'),
+                           json_extract(r.data,'$.blind_outcome'), json_extract(r.data,'$.cause'),
+                           json_extract(r.data,'$.confirmed')
+                """ + SOURCE + " AND r.id IS NOT NULL").fetchall()
+                automatic = {item["turn_id"]: item["status"] for item in business_cases(db)} if business_cases and ratings else {}
+                return calibration([{"outcome": outcome, "blind_outcome": blind, "automatic_status": automatic.get(key),
+                                     "comparison": comparison(label, outcome, automatic.get(key)),
+                                     "cause": cause, "confirmed": confirmed}
+                                    for key, label, outcome, blind, cause, confirmed in ratings])
             rows = conn.execute("""
                 SELECT r.id, json_remove(r.data,'$.snapshot'),
                        substr(coalesce(json_extract(r.data,'$.snapshot.request'),json_extract(t.data,'$.text')),1,160),

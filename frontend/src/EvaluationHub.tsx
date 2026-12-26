@@ -1,11 +1,13 @@
-import { Fragment, useRef, useState, type ReactNode } from 'react';
-import { ArrowDownToLine, ArrowUpFromLine, ChevronLeft, ChevronRight, CircleDollarSign, Clock3,
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowDownToLine, ArrowUpFromLine, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, Clock3,
   FileStack, FlaskConical, Info, LayoutDashboard, Search, Timer, X } from 'lucide-react';
 import { type Batch, bucket, dimensions, downloadRows, edges, grades, label, percentile, readBatch, sameAnswers, seconds,
   gapNames, readPaired, type Gap, type Grade, type Metric, type Row, type PairedBatch } from './benchmark';
 import PairedReport from './PairedReport';
 import { api } from './api';
 import { Modal, useResource } from './ui';
+import EvaluationOverview from './EvaluationOverview';
+import { strictMetrics, type RecallSnapshot } from './evaluationMetrics';
 import './benchmark.css';
 
 const ranges = ['< 3', '3–6', '6–10', '10–15', '15–25', '≥ 25'];
@@ -87,19 +89,20 @@ function CaseSummary({row, close}: {row:Row; close:()=>void}) {
   </Modal>;
 }
 
-type Snapshot = {baseline?:Batch; rescore?:Batch; mismatch?:boolean};
+type Snapshot = RecallSnapshot & {baseline?:Batch; rescore?:Batch; mismatch?:boolean};
 
 async function loadSnapshot(): Promise<Snapshot> {
   // 经登录接口读取指标。错配的复评不影响原始成绩，也不会与原判叠加。
   const data = await api<Snapshot>('/evaluations/benchmark/summary');
   if (!data.baseline) return {};
   const baseline = readBatch(data.baseline);
-  if (!data.rescore) return {baseline};
+  const recall = {retrieval:data.retrieval, intent:data.intent};
+  if (!data.rescore) return {baseline,...recall};
   try {
     const rescore=readBatch(data.rescore);
-    if (sameAnswers(baseline,rescore)) return {baseline,rescore};
+    if (sameAnswers(baseline,rescore)) return {baseline,rescore,...recall};
   } catch { /* 格式错误与指纹不匹配显示相同提示。 */ }
-  return {baseline,mismatch:true};
+  return {baseline,mismatch:true,...recall};
 }
 
 function Report({ batch, baseline, rescore, switchTo }: Snapshot & {batch: Batch; switchTo:(next: Batch)=>void}) {
@@ -193,12 +196,41 @@ function Report({ batch, baseline, rescore, switchTo }: Snapshot & {batch: Batch
   </>;
 }
 
+function ReportStrip({ batch, paired, offline, expanded, toggle }: {
+  batch?: Batch; paired?: PairedBatch; offline: boolean; expanded: boolean; toggle: ()=>void;
+}) {
+  // 只汇总单一报告，导入对比或进入离线验证时不显示其他批次的数字。
+  const selected = !paired && !offline ? batch : undefined;
+  const counts = selected && strictMetrics(selected.rows);
+  return <button className="ev-ribbon" aria-expanded={expanded} aria-controls="ev-report-detail" type="button" onClick={toggle}>
+    <span className="ev-ribbon-title"><i><FlaskConical/></i><span><b>题库评测</b>
+      <small>{offline ? '离线验证' : paired ? '版本对比' : batch ? batch.day+' · '+(batch.rescore?'复评':'原判') : '报告与验证'}</small>
+    </span></span>
+    {selected && counts ? <>
+      <span className="ev-strict"><b>严格 Pass {counts.pass} · {counts.unknown ? counts.unknown+' 题未核验' : counts.passed+' / '+selected.rows.length+' 题'}</b>
+        <span className="ev-grade-strip" aria-hidden="true">
+          <i style={{flex:counts.passed}}/><i style={{flex:counts.failed}}/><i style={{flex:counts.unknown}}/>
+        </span>
+      </span>
+      {(['ttft','elapsed'] as Metric[]).map(key=><span className="ev-timing" key={key}><small>{key==='ttft'?'首字':'整轮'} P50</small>
+        <b>{seconds(percentile(selected.rows,key,.5)).replace(' s',' 秒')}</b></span>)}
+    </> : <span className="ev-ribbon-hint">{offline?'验证套件与执行历史':paired?'配对运行与稳定性':'查看基线、导入报告或离线验证'}</span>}
+    <span className="ev-toggle">{expanded?'收起报告':'展开报告'}<ChevronDown/></span>
+  </button>;
+}
+
 export default function EvaluationHub({children}: {children: ReactNode}) {
   // 离线任务沿用现有入口，浏览或导入快照不会提交评测请求。
   const snapshot = useResource(loadSnapshot);
   const baseline = snapshot.data?.baseline;
   const [offline,setOffline] = useState(false), [override,setBatch] = useState<Batch>(), [error,setError] = useState('');
-  const batch = override ?? baseline;
+  const batch = override ?? snapshot.data?.rescore ?? baseline;
+  const [expanded,setExpanded] = useState(false);
+  const reports = useRef<HTMLElement>(null);
+  useEffect(()=>{
+    // 从首屏底部展开时直接露出报告内容，收起时由外层滚动区自然恢复。
+    if (expanded) reports.current?.scrollIntoView({block:'start'});
+  },[expanded]);
   const [paired,setPaired] = useState<PairedBatch>();
   const input = useRef<HTMLInputElement>(null);
   const [revision, setRevision] = useState(0);
@@ -213,8 +245,13 @@ export default function EvaluationHub({children}: {children: ReactNode}) {
       setRevision(v=>v+1); setError('');
     } catch {setError('无法读取，请选择单批判卷的 dashboard.json 或版本对比报告（不超过 10 MB）。');}
   }
-  return <><div className="bm-hub">
-    <div className="bm-top"><div><h2>评测中心</h2>{!offline&&(paired ? <span>版本对比</span> : batch &&
+  return <div className="ev-center">
+    <EvaluationOverview snapshot={snapshot.data ?? undefined} refreshSnapshot={snapshot.reload}/>
+    <section ref={reports} className="ev-reports" aria-label="独立题库报告">
+      <ReportStrip batch={batch} paired={paired} offline={offline} expanded={expanded} toggle={()=>setExpanded(!expanded)}/>
+      <div id="ev-report-detail" hidden={!expanded}>
+      <div className="bm-hub">
+      <div className="bm-top"><div><h2>{offline?'离线验证':'题库报告'}</h2>{!offline&&(paired ? <span>版本对比</span> : batch &&
       <span title={batch.dataset}>{batch.day}　{batch.rescore?'规则复评':batch===baseline?'基线快照':'本次导入'}</span>)}</div>
       <div><div className="bm-switch">{[false,true].map(mode=><button key={String(mode)} aria-pressed={offline===mode} onClick={()=>setOffline(mode)}>
         {mode?<FlaskConical size={15}/>:<LayoutDashboard size={15}/>}{mode?'离线验证':'模型基线'}</button>)}</div>
@@ -232,6 +269,10 @@ export default function EvaluationHub({children}: {children: ReactNode}) {
           switchTo={next=>{setBatch(next); setRevision(v=>v+1); setError('');}}/>
       </> : snapshot.error ? <p className="bm-empty" role="alert">读取快照失败。<button onClick={snapshot.reload}>重新读取</button></p>
         : <p className="bm-empty" role="status">{snapshot.data?'尚未发布模型基线，可导入报告或切换到离线验证。':'正在读取报告…'}</p>}
+      {batch && !paired && <p className="bm-case-note">每题单次作答。重复通过率需在版本对比中使用同题独立多次作答的结果，同卷复评不增加作答次数。</p>}
     </>}
-  </div>{offline && children}</>;
+    </div>{offline && children}
+    </div>
+    </section>
+  </div>;
 }

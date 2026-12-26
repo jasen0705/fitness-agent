@@ -48,6 +48,24 @@ const rescored = bench.readBatch({...baseline,run:'b'.repeat(64),rows:[{...metri
 assert.ok(bench.sameAnswers(baseline,rescored));
 assert.ok(!bench.sameAnswers(baseline,{...rescored,rows:[{...rescored.rows[0],elapsed:1}]}));
 assert.ok(!bench.sameAnswers(baseline,{...rescored,model:'changed'}));
+// 线上单轮达成、题库严格通过和多标签召回分别使用自己的分母。
+const metrics = load('evaluationMetrics.ts');
+const quality = metrics.taskMetrics({total:27,graded:24,failed:4,
+  outcomes:{fulfilled:15,needs_clarification:3,blocked_by_tool:2,misunderstood:3,partial:1}});
+assert.equal(quality.pass,'62.5%');
+assert.equal(quality.excluded,3);
+assert.equal(quality.clarification+quality.blocked,5);
+assert.equal(metrics.taskMetrics({total:3,graded:0,outcomes:{}}).pass,'—');
+assert.equal(metrics.taskMetrics({total:2,graded:2,outcomes:{partial:2}}).pass,'0.0%');
+assert.equal(metrics.strictMetrics(baseline.rows).pass,'待定');
+assert.equal(metrics.strictMetrics(rescored.rows).pass,'100.0%');
+assert.equal(metrics.strictMetrics([...baseline.rows,...rescored.rows]).unknown,1);
+assert.equal(metrics.strictMetrics([...rescored.rows,{strict:'failed'}]).pass,'50.0%');
+const intents = metrics.intentMetrics({samples:20,tp:30,fp:2,fn:3,exact:15});
+assert.equal(intents.recall,'90.91%');
+assert.equal(intents.precision,'93.75%');
+assert.equal(intents.f1,'92.31%');
+assert.equal(metrics.intentMetrics({tp:0,fp:1,fn:0}).recall,'—');
 assert.deepEqual(Array.from(nav.primaryNav, item => item.id), ['chat', 'board', 'meals', 'evaluations']);
 assert.equal(nav.navigationOwner('board'),'board');
 assert.equal(nav.navigationLabel({tab:'board'}),'训练看板');

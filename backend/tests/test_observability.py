@@ -71,6 +71,7 @@ def test_trace_dashboard_uses_http_chunks_settlements_and_idempotent_client_repo
     assert client.get(overview).json()["count"] == 0
     dashboard = client.get(overview, params={"mode": "scripted_offline", "hours": 168, "model": "synthetic-model"}).json()
     assert dashboard["count"] == dashboard["totals"]["upstream_requests"] == 1
+    assert dashboard["totals"]["cost_samples"] == int(dashboard["totals"]["cost"] is not None)
     assert dashboard["latency"]["browser_first"] == {"p50": 120, "p95": 120, "count": 1}
     assert dashboard["latency"]["sse_first"]["count"] == 0  # 读取终态重放不会伪造实时推送
     assert client.get(overview, params={"hours": 32}).status_code == 422

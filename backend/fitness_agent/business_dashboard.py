@@ -23,6 +23,7 @@ SOURCE = """
     LEFT JOIN agent_observations a ON a.trace_id=json_extract(e.data,'$.trace_id') AND a.turn_id=e.id
     WHERE e.kind='chat_turns' AND json_extract(e.data,'$.status')='completed'
       AND json_extract(e.data,'$.execution_mode')='real_execution'
+      AND NOT coalesce(json_extract(e.data,'$.deleted_at') != '',0)
 """
 
 def cases(db, start=None, *, turn_id=None):
@@ -62,16 +63,16 @@ def window(value):
 
 
 def summarize(records, interval, start):
-    """计算判分覆盖和业务故障，分类可重叠但故障轮次只计一次。"""
+    """按轮统计当次达成和评审覆盖，合理追问与工具受阻均不算达成。"""
     outcomes = Counter(row["status"] for row in records)
     issues = Counter(issue for row in records for issue in row["issues"])
     buckets = {}
     step = 7 if interval == "week" else 1
+    last = shanghai_today()
     if records or start:
         first = start or date.fromisoformat(records[-1]["day"])
         if step == 7:
             first -= timedelta(days=first.weekday())
-        last = shanghai_today()
         while first <= last:
             buckets[first.isoformat()] = Counter()
             first += timedelta(days=step)
@@ -84,8 +85,9 @@ def summarize(records, interval, start):
     failed = sum(outcomes[status] for status in FAILED_OUTCOMES)
     return {"total": len(records), "graded": graded, "failed": failed, "outcomes": outcomes,
             "issues": [{"code": code, "count": count} for code, count in sorted(issues.items(), key=lambda item: (-item[1], item[0]))],
-            "interval": interval, "trend": [
-                {"date": day, "graded": sum(count[status] for status in GRADED_OUTCOMES),
+            "end_date": last.isoformat(), "interval": interval, "trend": [
+                {"date": max(day, start.isoformat()) if start else day,
+                 "graded": sum(count[status] for status in GRADED_OUTCOMES), "fulfilled": count["fulfilled"],
                  "misunderstood": count["misunderstood"], "partial": count["partial"]}
                 for day, count in sorted(buckets.items())
             ]}
@@ -97,7 +99,7 @@ def register_business_dashboard(app, db):
     def summary(range: ReviewRange = "all"):
         """返回同一窗口的指标和趋势。"""
         start = window(range)
-        return summarize(cases(db, start), "week" if range == "all" else "day", start)
+        return summarize(cases(db, start), "day" if range == "7" else "week", start)
 
     @app.get("/api/business-reviews/cases")
     def review_cases(range: ReviewRange = "all", outcome: ReviewFilter = "failures",

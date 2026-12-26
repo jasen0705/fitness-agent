@@ -38,8 +38,6 @@
   .rc-library .rc-row { grid-template-columns:86px 1fr 18px; gap:8px; padding:14px 0 }
   .rc-preview { grid-column:1/-1; grid-row:2 }
   .rc-row time { text-align:right; font-size:12px }
-  .evaluation-sections { flex-wrap:nowrap; overflow-x:auto; gap:12px }
-  .evaluation-sections button { white-space:nowrap; flex-shrink:0; font-size:13px; min-height:44px }
 }
 .rc-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin-top:22px; background:white; border:1px solid #e2e7f0; border-radius:16px; overflow:hidden }
 .rc-stats>div { padding:18px 20px; color:#57647c; font-size:13px; box-shadow:inset 1px 0 #edf0f6 }

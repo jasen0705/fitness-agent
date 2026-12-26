@@ -178,6 +178,28 @@ def test_first_blind_disagreement_survives_revision(cases):
     stats = client.get(LIST+"?overview=true").json()["calibration"]
     assert stats["blind_paired"] == stats["paired"] == stats["agree"] == 1
     assert stats["blind_agree"] == 0
+    assert stats["blind_problems"] == 1 and stats["blind_detected"] == 0
+
+
+def test_dashboard_recall_uses_only_comparable_blind_problems(cases):
+    """漏标、检出和结论分歧分开统计；首页不携带原话、评论或案例标识。"""
+    db, client, turn = cases
+    pairs = [("partial", "misunderstood"), ("fulfilled", "partial"), ("partial", "fulfilled"),
+             ("insufficient_evidence", "partial"), ("partial", None)]
+    for i, (auto, human) in enumerate(pairs):
+        key = f"blind-user-{i}"
+        db.put("chat_turns", key, {**turn, "id": key, "text": "PRIVATE MESSAGE"})
+        with db.transaction() as conn:
+            conn.execute("INSERT INTO agent_business_reviews VALUES (?,?,?,?)",
+                         ("history:" + key, auto, '{}', turn["created_at"]))
+        response = client.put(f"/api/runs/{key}/review?blind=true",
+                              json={"label": "bad", "revision": None, "outcome": human, "comment": "PRIVATE"})
+        assert response.status_code == 200
+    summary = client.get(LIST + "?stats_only=true")
+    assert "blind-user" not in summary.text and "PRIVATE" not in summary.text
+    stats = summary.json()
+    assert (stats["blind_paired"], stats["blind_problems"], stats["blind_detected"]) == (3, 2, 1)
+    assert stats == client.get(LIST + "?overview=true").json()["calibration"]
 
 
 def test_retest_requires_later_archived_reply_and_current_revision(cases):
