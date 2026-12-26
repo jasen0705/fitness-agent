@@ -44,4 +44,14 @@ const conversation = readFileSync(new URL('../src/Conversation.tsx', import.meta
 assert.ok(!conversation.includes('`fitness-compose:${context}`'));
 assert.match(conversation, /sessionStorage\.getItem\(draftKey\(context\)\)/);
 assert.match(conversation, /sessionStorage\.setItem\(draftKey\(context\),text\)/);
+// 首次打开评测或看板时尚无聊天，导入应使用独立编号，切换回同一主题时追加草稿。
+const {appendChatDraft, draftKey} = module.exports;
+store.removeItem('fitness-current-chat');
+const target = appendChatDraft('导入食物');
+assert.match(target, /^[a-f0-9-]{36}$/);
+assert.equal(store[draftKey('thread:legacy')], undefined);
+assert.equal(store[draftKey('thread:'+target)], '导入食物');
+store.setItem('fitness-current-chat', target);
+assert.equal(appendChatDraft('查看每份营养'),target);
+assert.equal(store[draftKey('thread:'+target)], '导入食物\n\n查看每份营养');
 console.log('workspace login: passed');

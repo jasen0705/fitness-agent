@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronRight, Dumbbell, KeyRound, LoaderCircle, Menu, SlidersHorizontal } from 'lucide-react';
-import { api, draftKey, post, selectWorkspace } from './api';
+import { api, appendChatDraft, post, selectWorkspace } from './api';
 import RealCases from './RealCases';
 import EvaluationHub from './EvaluationHub';
 import ChatHome from './Conversation';
@@ -119,10 +119,8 @@ export default function App() {
     requestNavigation({ tab: 'history', sessionId: session, historyFilter: destination.historyFilter });
   }
   function askAgent(prompt: string) {
-    // 将导入或查询请求放入当前对话草稿，保留用户已经输入的内容。
-    const key = draftKey(`thread:${chatThread}`), previous = sessionStorage.getItem(key);
-    sessionStorage.setItem(key, previous ? `${previous}\n\n${prompt}` : prompt);
-    requestNavigation({ tab: 'chat', threadId: chatThread });
+    // 沿用草稿的主题编号，让从看板或评测直接进入的首次导入也能恢复。
+    requestNavigation({ tab: 'chat', threadId: appendChatDraft(prompt) });
   }
   const navigationProps = { current: { ...destination, threadId: chatThread }, threads: threads.data,
     error: threads.error, busy: navBusy, onNavigate: requestNavigation, onRetry: threads.reload };

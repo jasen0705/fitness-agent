@@ -20,6 +20,13 @@ export function draftKey(context: string) {
   // 已验证的工作空间下保存草稿；旧版无身份草稿留存但不自动展示。
   return `fitness-compose:${sessionStorage.getItem(WORKSPACE_KEY) || 'unverified'}:${context}`;
 }
+export function appendChatDraft(prompt: string) {
+  // 尚未进入对话时先分配主题编号，实际创建沿用此编号，避免写进旧的 legacy 草稿。
+  const threadId = sessionStorage.getItem('fitness-current-chat') || crypto.randomUUID();
+  const key = draftKey(`thread:${threadId}`), previous = sessionStorage.getItem(key);
+  sessionStorage.setItem(key, previous ? `${previous}\n\n${prompt}` : prompt);
+  return threadId;
+}
 export async function logout() {
   // 服务端清除 HttpOnly Cookie 后退出当前页面，保留已经保存的记录及各身份草稿。
   await api('/auth/session',{method:'DELETE'});
